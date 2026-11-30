@@ -1,6 +1,20 @@
 {
   "plugins": [
     {
+      "id": "code-viewer",
+      "name": "代码预览",
+      "type": "viewer",
+      "description": "以语法高亮和行号预览源代码与配置文件（HTML、JS、TS、Vue、CSS、Java、Kotlin、Go、Python、C/C++、Rust、PHP、SQL、JSON、XML、YAML、Shell 等）。HTML 只显示源码，不执行。",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "https://github.com/leapsea/EasyCloud/releases/download/plugins/code-viewer/v1.0.0/code-viewer-1.0.0.zip",
+          "sha256": "485e19bc6ce0c1a2cb50d6ff23616f922d5e7f493b20387e57ab9b222524afec",
+          "engine": ">=0.3.0"
+        }
+      ]
+    },
+    {
       "id": "ffmpeg-thumbnail",
       "name": "FFmpeg 缩略图",
       "type": "backend",
@@ -24,6 +38,20 @@
           "version": "1.0.0",
           "url": "https://github.com/leapsea/EasyCloud/releases/download/plugins/markdown-viewer/v1.0.0/markdown-viewer-1.0.0.zip",
           "sha256": "3d1ca154ddb62b2e3af936fa16ce08562c41b0630359844d78e14b6eb5a6ad2c",
+          "engine": ">=0.3.0"
+        }
+      ]
+    },
+    {
+      "id": "office-viewer",
+      "name": "Office 只读预览",
+      "type": "viewer",
+      "description": "无需 Document Server，在浏览器中只读预览 Word（docx）、Excel（xlsx）和 PowerPoint（pptx，仅文字）。已安装 OnlyOffice 时优先使用 OnlyOffice。",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "https://github.com/leapsea/EasyCloud/releases/download/plugins/office-viewer/v1.0.0/office-viewer-1.0.0.zip",
+          "sha256": "244c7dd84ce0a72f26b702448bf569b697e1b7599dd1693fef1bc4b9f427495d",
           "engine": ">=0.3.0"
         }
       ]
