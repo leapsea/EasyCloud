@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import OfficeOverlay from '@/features/office/OfficeOverlay.vue'
-import { isPdf, isTextFile } from '@/components/fileKinds'
+import { isPdf, isTextFile, mediaKind } from '@/components/fileKinds'
 import PageHeader from '@/components/PageHeader.vue'
 import { t as tr } from '@/i18n'
-import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, Ellipsis, ExternalLink, FolderInput, FolderOpen, FolderPlus, Info, LayoutGrid, List, LoaderCircle, PackageOpen, PencilLine, RotateCw, Search, SearchX, Share2, Trash2, Upload, X } from 'lucide-vue-next'
+import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, Ellipsis, ExternalLink, FolderInput, FolderOpen, FolderPlus, Info, LayoutGrid, List, ListPlus, LoaderCircle, PackageOpen, PencilLine, RotateCw, Search, SearchX, Share2, Trash2, Upload, X } from 'lucide-vue-next'
 import {
   ContextMenuContent, ContextMenuItem, ContextMenuPortal, ContextMenuRoot, ContextMenuSeparator, ContextMenuTrigger,
   DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger,
@@ -26,6 +26,7 @@ import DetailsPanel from './DetailsPanel.vue'
 import ImageLightbox from './ImageLightbox.vue'
 import PluginViewer from '@/plugins/PluginViewer.vue'
 import ShareDialog from '@/features/share/ShareDialog.vue'
+import { usePlayer } from '@/stores/player'
 import { useTasks } from '@/stores/tasks'
 import { usePlugins, isOffice } from '@/stores/plugins'
 import type { ViewerPlugin } from '@/api/plugins'
@@ -250,6 +251,13 @@ function onContextMenu(ev: MouseEvent) {
   }
 }
 const ctxMulti = computed(() => !!ctxEntry.value && selected.value.size > 1)
+// 多选时只把其中的影片和音乐加入播放列表，其他类型忽略。
+const player = usePlayer()
+const ctxMedia = computed(() => (ctxMulti.value ? selectedEntries.value : ctxEntry.value ? [ctxEntry.value] : []).filter((e) => !e.isDir && mediaKind(e.mime)))
+function addToPlaylist() {
+  const n = player.add(ctxMedia.value)
+  toast.info(n ? tr('player.addedN', { n }) : tr('player.alreadyAdded'))
+}
 const menuItem = 'flex cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-[var(--surface-muted)]'
 
 // Details panel: docked beside the list on wide screens, a drawer otherwise.
@@ -527,6 +535,7 @@ const rows = computed(() => virtualizer.value.getVirtualItems())
         <ContextMenuContent class="z-50 min-w-48 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-[var(--shadow-pop)]">
           <template v-if="ctxEntry">
             <ContextMenuItem v-if="!ctxMulti" :class="menuItem" @select="open(ctxEntry)"><ExternalLink class="h-3.5 w-3.5" />{{ $t('files.ctx.open') }}</ContextMenuItem>
+            <ContextMenuItem v-if="ctxMedia.length" :class="menuItem" @select="addToPlaylist"><ListPlus class="h-3.5 w-3.5" />{{ $t('player.addToPlaylist') }}</ContextMenuItem>
             <ContextMenuItem v-if="!ctxMulti && !ctxEntry.isDir" :class="menuItem" @select="download(ctxEntry)"><Download class="h-3.5 w-3.5" />{{ $t('common.download') }}</ContextMenuItem>
             <ContextMenuItem v-else :class="menuItem" @select="downloadZip"><Download class="h-3.5 w-3.5" />{{ $t('files.downloadZip') }}</ContextMenuItem>
             <ContextMenuItem v-if="access !== 'nav'" :class="menuItem" :disabled="ctxMulti" @select="shareTarget = ctxEntry"><Share2 class="h-3.5 w-3.5" />{{ $t('files.share') }}</ContextMenuItem>

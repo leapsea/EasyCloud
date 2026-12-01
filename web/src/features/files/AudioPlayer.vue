@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, ChevronUp, Pause, Play, RotateCcw, RotateCw, Volume2, VolumeX } from 'lucide-vue-next'
+import { Check, ChevronUp, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-vue-next'
 import { DropdownMenuContent, DropdownMenuPortal, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { tint, useTheme } from '@/theme/theme'
+import { useSeek } from './seek'
 
 // Audio preview: custom controls over a live spectrum. The spectrum taps the
 // <audio> element through Web Audio (AnalyserNode); the context is created on
@@ -11,11 +12,15 @@ import { tint, useTheme } from '@/theme/theme'
 // a suspended context. If Web Audio is unavailable the audio still plays and
 // the canvas shows a flat baseline.
 // mini: the compact bar used while minimized (same <audio>, so playback goes on).
-const props = defineProps<{ src: string; name: string; mini?: boolean }>()
+// loop: repeat this track natively. playlist: there are other tracks, so the
+// previous/next controls (and media keys) are offered.
+const props = defineProps<{ src: string; name: string; mini?: boolean; loop?: boolean; playlist?: boolean }>()
+const emit = defineEmits<{ ended: []; prev: []; next: []; time: [seconds: number] }>()
 const { t } = useI18n()
 const theme = useTheme()
 
 const audio = ref<HTMLAudioElement>()
+const seeker = useSeek(() => audio.value)
 const canvas = ref<HTMLCanvasElement>()
 const playing = ref(false)
 const current = ref(0)
@@ -58,6 +63,25 @@ let freq: Uint8Array<ArrayBuffer> | undefined
 // connected only once the context is confirmed running; a context the browser
 // keeps suspended (no user gesture) is dropped and the audio plays directly.
 let gate: GainNode | undefined
+type CaptureAudio = HTMLAudioElement & { captureStream?: () => MediaStream }
+// The captured track ends with its source, so the side tap is renewed for each
+// new track (the element itself is kept: see the src watcher).
+let tapNode: MediaStreamAudioSourceNode | undefined
+let tapTrack: MediaStreamTrack | undefined
+function tap() {
+  const el = audio.value as CaptureAudio | undefined
+  if (!ctx || !analyser || gate || !el?.captureStream || tapTrack?.readyState === 'live') return
+  try {
+    const stream = el.captureStream()
+    const track = stream.getAudioTracks()[0]
+    if (!track) return // nothing decoded yet: retried on "playing"
+    tapNode?.disconnect()
+    tapNode = ctx.createMediaStreamSource(stream)
+    tapNode.connect(analyser)
+    tapTrack = track
+  } catch { /* no spectrum, plain playback */ }
+}
+function onPlaying() { tap(); kick() }
 async function ensureGraph() {
   const el = audio.value
   if (!el) return
@@ -70,9 +94,7 @@ async function ensureGraph() {
     const an = c.createAnalyser()
     an.fftSize = 2048
     an.smoothingTimeConstant = 0.78
-    const capture = (el as HTMLAudioElement & { captureStream?: () => MediaStream }).captureStream
-    if (typeof capture === 'function') {
-      c.createMediaStreamSource(capture.call(el)).connect(an)
+    if (typeof (el as CaptureAudio).captureStream === 'function') {
       const sink = c.createGain() // keeps the analyser pulled; adds nothing audible
       sink.gain.value = 0
       an.connect(sink).connect(c.destination)
@@ -84,6 +106,7 @@ async function ensureGraph() {
     analyser = an
     freq = new Uint8Array(an.frequencyBinCount)
     ctx = c
+    tap()
   } catch { analyser = undefined; gate = undefined; c?.close().catch(() => {}) } // no spectrum, plain playback
 }
 
@@ -98,6 +121,11 @@ function onSeeking() {
   gate.gain.setValueAtTime(0, ctx.currentTime)
 }
 function onSeeked() {
+  seeker.settled()
+  // In a burst of seeks, stay silent until the last one has landed.
+  if (seeker.pending.value === null && !audio.value?.seeking) openGate()
+}
+function openGate() {
   if (!gate || !ctx) return
   clearTimeout(gateTimer)
   gateTimer = window.setTimeout(() => {
@@ -114,7 +142,10 @@ function onSeeked() {
 async function autoplay() {
   const a = audio.value
   if (!a) return
-  const active = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive ?? true
+  // The playlist moves on without a click. The side tap only listens, so any
+  // earlier interaction is enough for it; routed playback needs a current one.
+  const ua = (navigator as Navigator & { userActivation?: { isActive: boolean; hasBeenActive: boolean } }).userActivation
+  const active = !ua || ua.isActive || (ua.hasBeenActive && typeof (a as CaptureAudio).captureStream === 'function')
   if (active) await ensureGraph()
   a.play().catch(() => { /* refused: the user presses play */ })
 }
@@ -132,16 +163,18 @@ function seekAt(time: number) {
   const a = audio.value
   if (!a) return
   onSeeking()
-  a.currentTime = time
+  seeker.to(time)
+  current.value = time // shown right away, even while the seek waits its turn
+  emit('time', time)
 }
-function seekBy(d: number) { const a = audio.value; if (a) seekAt(Math.min(Math.max(0, a.currentTime + d), duration.value || a.currentTime + d)) }
+function seekBy(d: number) { const a = audio.value; if (a) { const to = Math.max(0, seeker.target() + d); seekAt(Math.min(to, duration.value || to)) } }
 function seekTo(e: Event) { seekAt(Number((e.target as HTMLInputElement).value)) }
 
 // Read the element from the event: the ref is already cleared when the
 // element fires its last events while the player unmounts.
 function onTime(e: Event) {
   const a = e.target as HTMLAudioElement
-  current.value = a.currentTime
+  if (seeker.pending.value === null) { current.value = a.currentTime; emit('time', a.currentTime) }
   if (a.buffered.length) buffered.value = a.buffered.end(a.buffered.length - 1)
 }
 function onMeta(e: Event) {
@@ -149,7 +182,17 @@ function onMeta(e: Event) {
   duration.value = Number.isFinite(a.duration) ? a.duration : 0
   a.volume = volume.value; a.muted = muted.value; a.playbackRate = rate.value
 }
-watch(() => props.src, () => { playing.value = false; current.value = 0; duration.value = 0; buffered.value = 0; error.value = false })
+// Changing tracks reuses the <audio> element: Safari only lets an element that
+// the user already started play on by itself, so a new one would stay paused.
+watch(() => props.src, () => {
+  playing.value = false; current.value = 0; duration.value = 0; buffered.value = 0; error.value = false
+  tapTrack = undefined
+  seeker.reset()
+  openGate() // a seek cut short by the change never reports "seeked"
+  emit('time', 0)
+  nextTick(autoplay) // after the element has the new source
+})
+function onEnded() { playing.value = false; emit('ended') }
 
 const fmt = (s: number) => {
   if (!Number.isFinite(s) || s < 0) s = 0
@@ -222,7 +265,7 @@ function draw() {
 }
 function kick() { if (!raf && !props.mini) raf = requestAnimationFrame(draw) }
 watch(playing, kick)
-watch(() => props.mini, (m) => { if (m) { cancelAnimationFrame(raf); clearTimeout(gateTimer); raf = 0 } else kick() })
+watch(() => props.mini, (m) => { if (m) { cancelAnimationFrame(raf); raf = 0 } else kick() })
 
 // Media Session: title on the lock screen / system media controls, and the
 // hardware media keys work while the tab is in the background.
@@ -236,22 +279,26 @@ function setSession() {
     ms.setActionHandler('seekbackward', () => seekBy(-SKIP))
     ms.setActionHandler('seekforward', () => seekBy(SKIP))
     ms.setActionHandler('seekto', (d) => { if (d.seekTime !== undefined) seekAt(d.seekTime) })
+    ms.setActionHandler('previoustrack', props.playlist ? () => emit('prev') : null)
+    ms.setActionHandler('nexttrack', props.playlist ? () => emit('next') : null)
   } catch { /* unsupported action */ }
 }
 watch(playing, (p) => {
   if (p) setSession()
   if (navigator.mediaSession) navigator.mediaSession.playbackState = p ? 'playing' : 'paused'
 })
-watch(() => props.name, () => { if (playing.value) setSession() })
+watch(() => [props.name, props.playlist], () => { if (playing.value) setSession() })
 watch(() => [theme.dark.value, theme.state.accent], kick)
 let ro: ResizeObserver | undefined
+// The canvas comes and goes with the mini bar, and resizes when lyrics appear.
+watch(canvas, (c) => { ro?.disconnect(); if (c) ro?.observe(c) }, { flush: 'post' })
 onMounted(() => { ro = new ResizeObserver(kick); if (canvas.value) ro.observe(canvas.value); kick(); autoplay() })
 onBeforeUnmount(() => {
   if (navigator.mediaSession) {
     navigator.mediaSession.metadata = null
-    for (const a of ['play', 'pause', 'seekbackward', 'seekforward', 'seekto'] as MediaSessionAction[]) { try { navigator.mediaSession.setActionHandler(a, null) } catch { /* ignore */ } }
+    for (const a of ['play', 'pause', 'seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack'] as MediaSessionAction[]) { try { navigator.mediaSession.setActionHandler(a, null) } catch { /* ignore */ } }
   }
-  cancelAnimationFrame(raf); ro?.disconnect(); audio.value?.pause(); ctx?.close().catch(() => {}) })
+  cancelAnimationFrame(raf); clearTimeout(gateTimer); ro?.disconnect(); audio.value?.pause(); ctx?.close().catch(() => {}) })
 
 function onKey(e: KeyboardEvent) {
   if ((e.target as HTMLElement).tagName === 'INPUT' && (e.target as HTMLInputElement).type !== 'range') return
@@ -266,8 +313,8 @@ function onKey(e: KeyboardEvent) {
 <template>
   <div class="w-full select-none outline-none" :class="mini ? '' : 'rounded-xl bg-[var(--surface-sunken)] p-4 sm:p-5'" tabindex="0" @keydown="onKey">
     <audio
-      ref="audio" :src="src" preload="metadata"
-      @play="playing = true" @pause="playing = false" @ended="playing = false" @seeking="onSeeking" @seeked="onSeeked"
+      ref="audio" :src="src" :loop="loop" preload="metadata"
+      @play="playing = true" @playing="onPlaying" @pause="playing = false" @ended="onEnded" @seeking="onSeeking" @seeked="onSeeked"
       @timeupdate="onTime" @progress="onTime" @loadedmetadata="onMeta" @durationchange="onMeta" @error="error = true"
     />
     <!-- Minimized: play/pause and a thin progress bar. -->
@@ -289,9 +336,11 @@ function onKey(e: KeyboardEvent) {
 
     <template v-else>
     <div class="relative">
-      <canvas ref="canvas" class="block h-32 w-full cursor-pointer sm:h-40" :aria-label="t('player.spectrum')" role="img" @click="toggle" />
+      <canvas ref="canvas" class="block w-full cursor-pointer" :class="$slots.lyrics ? 'h-20 sm:h-24 [@media(max-height:700px)]:h-16' : 'h-32 sm:h-40 [@media(max-height:700px)]:h-20'" :aria-label="t('player.spectrum')" role="img" @click="toggle" />
       <p v-if="error" class="absolute inset-0 flex items-center justify-center text-center text-sm text-red-600">{{ t('player.errorAudio') }}</p>
     </div>
+
+    <slot name="lyrics" />
 
     <!-- Progress -->
     <div class="mt-3 flex items-center gap-3 text-xs tabular-nums text-[var(--text-muted)]">
@@ -334,16 +383,19 @@ function onKey(e: KeyboardEvent) {
           </DropdownMenuPortal>
         </DropdownMenuRoot>
       </div>
-      <button class="relative flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]" :title="t('player.back', { n: SKIP })" :aria-label="t('player.back', { n: SKIP })" @click="seekBy(-SKIP)">
+      <!-- With a playlist, narrow screens show previous/next instead of the skip buttons. -->
+      <button v-if="playlist" class="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)] active:opacity-70" :title="t('player.prev')" :aria-label="t('player.prev')" @click="emit('prev')"><SkipBack class="h-5 w-5" /></button>
+      <button class="relative h-9 w-9 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]" :class="playlist ? 'hidden sm:flex' : 'flex'" :title="t('player.back', { n: SKIP })" :aria-label="t('player.back', { n: SKIP })" @click="seekBy(-SKIP)">
         <RotateCcw class="h-5 w-5" /><span class="absolute text-[8px] font-semibold">{{ SKIP }}</span>
       </button>
       <button class="flex h-12 w-12 items-center justify-center rounded-full bg-brand-600 text-white shadow hover:bg-brand-700" :aria-label="playing ? t('player.pause') : t('player.play')" @click="toggle">
         <Pause v-if="playing" class="h-5 w-5" fill="currentColor" />
         <Play v-else class="ml-0.5 h-5 w-5" fill="currentColor" />
       </button>
-      <button class="relative flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]" :title="t('player.forward', { n: SKIP })" :aria-label="t('player.forward', { n: SKIP })" @click="seekBy(SKIP)">
+      <button class="relative h-9 w-9 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]" :class="playlist ? 'hidden sm:flex' : 'flex'" :title="t('player.forward', { n: SKIP })" :aria-label="t('player.forward', { n: SKIP })" @click="seekBy(SKIP)">
         <RotateCw class="h-5 w-5" /><span class="absolute text-[8px] font-semibold">{{ SKIP }}</span>
       </button>
+      <button v-if="playlist" class="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)] active:opacity-70" :title="t('player.next')" :aria-label="t('player.next')" @click="emit('next')"><SkipForward class="h-5 w-5" /></button>
       <div class="flex flex-1 items-center justify-end gap-1.5">
         <button class="flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]" :aria-label="muted ? t('player.unmute') : t('player.mute')" @click="muted = !muted">
           <VolumeX v-if="muted || volume === 0" class="h-4 w-4" /><Volume2 v-else class="h-4 w-4" />

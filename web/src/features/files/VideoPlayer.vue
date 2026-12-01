@@ -3,12 +3,17 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Airplay, Cast, Copy, Download, FileVideo, Keyboard, LoaderCircle, Maximize, Maximize2, Minimize, Minus, PictureInPicture2,
-  Check, Pause, Play, Repeat, RotateCcw, Save, Square, TriangleAlert, Volume1, Volume2, VolumeX, X,
+  Check, ListVideo, Pause, Play, Repeat, RotateCcw, Save, SkipBack, SkipForward, Square, TriangleAlert, Volume1, Volume2, VolumeX, X,
 } from 'lucide-vue-next'
 import { filesApi, type FileEntry } from '@/api/files'
+import { refDebounced } from '@vueuse/core'
 import { useModalLayer } from '@/components/modalStack'
+import { usePlayer } from '@/stores/player'
 import { useTasks } from '@/stores/tasks'
 import { useToast } from '@/stores/toast'
+import { useMiniDrag } from './miniDrag'
+import { useSeek } from './seek'
+import PlaylistPanel from './PlaylistPanel.vue'
 
 // Video viewer. The picture fills the window; the title bar and the control bar
 // float over it and fade out when the pointer leaves or rests (a "clean screen").
@@ -16,6 +21,7 @@ import { useToast } from '@/stores/toast'
 const props = defineProps<{ entry: FileEntry | null }>()
 const emit = defineEmits<{ close: []; download: [e: FileEntry] }>()
 const { t } = useI18n()
+const player = usePlayer()
 
 const open = computed(() => !!props.entry)
 // The server says whether a video needs a playback fix (e.g. B-frames without
@@ -82,8 +88,12 @@ async function saveFixed() {
 // player in the corner without the backdrop, so the page stays usable). Only
 // the frame's classes change between them: the <video> element is never
 // recreated, so playback continues.
-const mini = ref(false)
+// Minimized is shared with the audio player, so moving to the next item keeps it.
+const mini = computed({ get: () => player.minimized, set: (v) => { player.minimized = v } })
 const titleId = 'video-player-title'
+// Minimized, the picture itself is the drag handle (its controls still work).
+const box = ref<HTMLElement>()
+const { style: miniStyle, dragging: moving, onPointerDown: onDragStart } = useMiniDrag(box, () => mini.value)
 
 const layer = useModalLayer() // only the full-size player is a modal layer
 watch(() => open.value && !mini.value, (o) => (o ? layer.push() : layer.pop()), { immediate: true })
@@ -92,19 +102,23 @@ const z = computed(() => 40 + Math.max(0, layer.depth.value) * 10)
 
 const stage = ref<HTMLElement>()
 const video = ref<HTMLVideoElement>()
+const seeker = useSeek(() => video.value)
 const bar = ref<HTMLElement>()
 
 // ---------- playback state ----------
 const paused = ref(true)
 const waiting = ref(true)
 const ended = ref(false)
+// Every seek reports "waiting" for a moment. The spinner only appears when it
+// lasts, so quick seeks do not keep adding and removing a layer over the video.
+const SPINNER_DELAY = 300
+const buffering = refDebounced(waiting, SPINNER_DELAY)
 const current = ref(0)
 const duration = ref(0)
 const buffered = ref(0)
 const volume = ref(1)
 const muted = ref(false)
 const rate = ref(1)
-const loop = ref(false)
 const error = ref<'codec' | 'network' | ''>('')
 
 // Volume, mute and speed are remembered per browser.
@@ -126,13 +140,15 @@ const POS_KEY = 'ec.player.pos'
 function positions(): Record<string, number> {
   try { return JSON.parse(localStorage.getItem(POS_KEY) ?? '{}') } catch { return {} }
 }
-function savePosition() {
-  const e = props.entry, v = video.value
-  if (!e || !v || !duration.value) return
+// path: the video being left, when props.entry already points at the next item.
+function savePosition(path = props.entry?.path) {
+  const v = video.value
+  if (!path || !v || !duration.value) return
   const all = positions()
-  delete all[e.path]
+  delete all[path]
   // Nothing worth resuming near either end.
-  if (v.currentTime > 10 && v.currentTime < duration.value - 10) all[e.path] = Math.floor(v.currentTime)
+  const at = seeker.target() // where a seek still waiting its turn would land
+  if (at > 10 && at < duration.value - 10) all[path] = Math.floor(at)
   const keys = Object.keys(all)
   for (const k of keys.slice(0, Math.max(0, keys.length - 100))) delete all[k]
   try { localStorage.setItem(POS_KEY, JSON.stringify(all)) } catch { /* private mode */ }
@@ -180,12 +196,14 @@ function unmuteAuto() {
 }
 let lastSave = 0
 function onTime() {
-  const v = video.value!
-  if (!dragging.value) current.value = v.currentTime
+  const v = video.value
+  if (!v) return // last event of an element already replaced by the next item
+  if (!dragging.value && seeker.pending.value === null) current.value = v.currentTime
   if (Date.now() - lastSave > 5000) { lastSave = Date.now(); savePosition() }
 }
 function onProgress() {
-  const v = video.value!
+  const v = video.value
+  if (!v) return
   for (let i = v.buffered.length - 1; i >= 0; i--) {
     if (v.buffered.start(i) <= v.currentTime + 0.5) { buffered.value = v.buffered.end(i); return }
   }
@@ -209,6 +227,13 @@ function onVolume() {
   savePrefs()
 }
 
+function onEnded() {
+  ended.value = true
+  paused.value = true
+  savePosition()
+  player.ended() // next in the playlist; a single looped video never gets here
+}
+
 // ---------- actions ----------
 function togglePlay() {
   const v = video.value
@@ -219,11 +244,12 @@ function togglePlay() {
 function seek(to: number) {
   const v = video.value
   if (!v || !duration.value) return
-  v.currentTime = Math.min(duration.value, Math.max(0, to))
-  current.value = v.currentTime
+  const at = Math.min(duration.value, Math.max(0, to))
+  seeker.to(at)
+  current.value = at // shown right away, even while the seek waits its turn
 }
 function seekBy(d: number) {
-  seek(current.value + d)
+  seek(seeker.target() + d)
   flash(d > 0 ? t('player.forward', { n: d }) : t('player.back', { n: -d }))
 }
 function setVolume(x: number) {
@@ -246,7 +272,6 @@ function setRate(r: number) {
 }
 function close() {
   savePosition()
-  mini.value = false
   emit('close')
 }
 // Double-click: fullscreen for the full player, back to full size for the mini one.
@@ -303,7 +328,7 @@ function cast() {
 // ---------- auto-hiding chrome ----------
 const hovering = ref(false)
 const idle = ref(false)
-const menu = ref<'' | 'speed' | 'keys'>('')
+const menu = ref<'' | 'speed' | 'keys' | 'list'>('')
 const dragging = ref(false)
 // Keyboard use also reveals the bars (e.g. to see where a seek landed), but only
 // until the next idle timeout, so a pointer outside the player still means clean.
@@ -404,23 +429,26 @@ function onDocKey(e: KeyboardEvent) {
   close()
 }
 const frame = computed(() => mini.value
-  ? 'bottom-4 right-4 aspect-video rounded-xl ring-1 ring-white/15'
+  ? 'aspect-video touch-none rounded-xl ring-1 ring-white/15'
   : maximized.value ? 'inset-0' : 'left-1/2 top-1/2 aspect-video -translate-x-1/2 -translate-y-1/2 rounded-xl')
 const frameStyle = computed(() => ({
   zIndex: mini.value ? 35 : z.value + 1, // the mini player sits below dialogs (z 40+) opened over the page
+  ...(mini.value ? miniStyle.value : {}),
   width: mini.value ? 'min(380px, calc(100vw - 2rem))' : maximized.value ? undefined : 'min(94vw, 1120px, calc(86vh * 16 / 9))',
 }))
 
 // ---------- lifecycle ----------
 watch(video, (v) => { if (v) watchCast(v as CastVideo) })
 watch(() => props.entry?.path, (p, old) => {
-  if (old) savePosition()
+  if (old) savePosition(old)
+  seeker.reset()
   if (!p) return
   error.value = ''; waiting.value = true; ended.value = false; paused.value = true
   current.value = 0; duration.value = 0; buffered.value = 0; menu.value = ''; osd.value = ''
-  hovering.value = true; poke(); mini.value = false
+  hovering.value = true; poke()
   choose(p)
-  nextTick(() => stage.value?.focus())
+  // Minimized, the page keeps the focus (e.g. when the playlist moves on).
+  if (!mini.value) nextTick(() => stage.value?.focus())
 })
 onMounted(() => {
   loadPrefs()
@@ -452,23 +480,23 @@ const icon = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-
            Opening animates; closing is instant (no leave animation to wait for). -->
       <div v-if="!mini" class="vp-overlay fixed inset-0 bg-black/70 backdrop-blur-[2px]" :style="{ zIndex: z }" @click="close" />
       <div
-        role="dialog" :aria-modal="mini ? undefined : 'true'" :aria-labelledby="titleId"
+        ref="box" role="dialog" :aria-modal="mini ? undefined : 'true'" :aria-labelledby="titleId"
         class="vp-content fixed overflow-hidden bg-black shadow-[0_32px_80px_-12px_rgb(0_0_0/0.6)] outline-none"
-        :class="frame" :style="frameStyle"
+        :class="frame" :style="frameStyle" @pointerdown="onDragStart"
       >
           <div
             ref="stage" tabindex="-1"
             class="relative h-full w-full select-none bg-black text-white outline-none"
-            :class="{ 'cursor-none': hovering && !chrome }"
+            :class="moving ? 'cursor-grabbing' : hovering && !chrome ? 'cursor-none' : mini && 'cursor-grab'"
             @pointermove="onPointerMove" @pointerdown="onPointerDown" @pointerleave="onPointerLeave" @keydown="onKey"
           >
             <video
-              v-if="entry && src" ref="video" :key="entry.path" :src="src" :loop="loop" playsinline preload="metadata"
+              v-if="entry && src" ref="video" :key="entry.path" :src="src" :loop="player.loopOne" playsinline preload="metadata"
               class="absolute inset-0 h-full w-full object-contain"
               @click="onStageClick" @dblclick="onDblClick"
               @loadedmetadata="onLoaded" @durationchange="duration = video?.duration || 0" @timeupdate="onTime" @progress="onProgress"
               @play="paused = false; ended = false" @pause="paused = true; savePosition()" @playing="waiting = false"
-              @waiting="waiting = true" @canplay="waiting = false" @ended="ended = true; paused = true; savePosition()"
+              @seeked="seeker.settled" @waiting="waiting = true" @canplay="waiting = false" @ended="onEnded"
               @volumechange="onVolume" @error="onError"
             />
             <!-- Autoplay had to start muted (browser policy): one click restores sound. -->
@@ -488,14 +516,14 @@ const icon = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-
                 <p class="text-sm leading-6 text-white/90">{{ error === 'network' ? $t('player.errorNetwork') : $t('player.errorCodec') }}</p>
                 <button class="btn btn-sm" @click="entry && emit('download', entry)"><Download class="h-4 w-4" />{{ $t('common.download') }}</button>
               </div>
-              <div v-else-if="probing || (waiting && !paused)" class="flex flex-col items-center gap-3">
+              <div v-else-if="probing || (waiting && buffering && !paused)" class="flex flex-col items-center gap-3">
                 <LoaderCircle class="h-11 w-11 animate-spin text-white/80" :stroke-width="1.5" />
                 <p v-if="probing" class="text-xs text-white/60">{{ $t('player.analyzing') }}</p>
               </div>
               <Transition name="fade">
                 <button
                   v-if="!error && !probing && !(waiting && !paused) && paused && chrome"
-                  class="pointer-events-auto flex h-16 w-16 items-center justify-center rounded-full bg-black/45 backdrop-blur-sm transition-transform hover:scale-105"
+                  class="pointer-events-auto flex h-16 w-16 items-center justify-center rounded-full bg-black/55 transition-transform hover:scale-105"
                   :aria-label="ended ? $t('player.replay') : $t('player.play')" @click="togglePlay"
                 >
                   <RotateCcw v-if="ended" class="h-7 w-7" />
@@ -505,7 +533,7 @@ const icon = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-
             </div>
 
             <Transition name="fade">
-              <div v-if="osd" class="pointer-events-none absolute left-1/2 top-16 -translate-x-1/2 rounded-full bg-black/60 px-4 py-1.5 text-[13px] tabular-nums backdrop-blur-sm">{{ osd }}</div>
+              <div v-if="osd" class="pointer-events-none absolute left-1/2 top-16 -translate-x-1/2 rounded-full bg-black/70 px-4 py-1.5 text-[13px] tabular-nums">{{ osd }}</div>
             </Transition>
 
             <!-- Title bar -->
@@ -568,6 +596,10 @@ const icon = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-
                 <button :class="icon" :title="paused ? $t('player.play') : $t('player.pause')" :aria-label="paused ? $t('player.play') : $t('player.pause')" @click="togglePlay">
                   <Play v-if="paused" class="h-5 w-5" fill="currentColor" /><Pause v-else class="h-5 w-5" fill="currentColor" />
                 </button>
+                <template v-if="player.multiple">
+                  <button :class="icon" :title="$t('player.prev')" :aria-label="$t('player.prev')" @click="player.prev()"><SkipBack class="h-5 w-5" /></button>
+                  <button :class="icon" :title="$t('player.next')" :aria-label="$t('player.next')" @click="player.next()"><SkipForward class="h-5 w-5" /></button>
+                </template>
                 <div class="group/vol flex items-center">
                   <button :class="icon" :title="muted ? $t('player.unmute') : $t('player.mute')" :aria-label="muted ? $t('player.unmute') : $t('player.mute')" @click="toggleMute">
                     <component :is="volIcon" class="h-5 w-5" />
@@ -598,10 +630,19 @@ const icon = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-
                     </div>
                   </div>
                   <button
-                    :class="[icon, loop && '!text-brand-300 bg-white/10']" role="switch" :aria-checked="loop"
-                    :title="loop ? $t('player.loopOn') : $t('player.loop')" :aria-label="$t('player.loop')"
-                    @click="loop = !loop; flash(loop ? $t('player.loopOn') : $t('player.loopOff'))"
+                    :class="[icon, player.loop && '!text-brand-300 bg-white/10']" role="switch" :aria-checked="player.loop"
+                    :title="player.loop ? $t('player.loopOn') : $t('player.loop')" :aria-label="$t('player.loop')"
+                    @click="player.loop = !player.loop; flash(player.loop ? $t('player.loopOn') : $t('player.loopOff'))"
                   ><Repeat class="h-5 w-5" /></button>
+                  <div class="relative">
+                    <button
+                      :class="[icon, menu === 'list' && 'bg-white/15']" :title="$t('player.playlist')" :aria-label="$t('player.playlist')"
+                      :aria-expanded="menu === 'list'" @click.stop="menu = menu === 'list' ? '' : 'list'"
+                    ><ListVideo class="h-5 w-5" /></button>
+                    <div v-if="menu === 'list'" class="absolute bottom-11 right-0 z-10 w-64 rounded-xl bg-neutral-900/90 p-1 shadow-xl ring-1 ring-white/10 backdrop-blur-md" @click.stop>
+                      <PlaylistPanel class="max-h-56" />
+                    </div>
+                  </div>
                   </template>
                   <button v-if="castAvailable && !mini" :class="icon" :title="$t('player.cast')" :aria-label="$t('player.cast')" @click="cast">
                     <Airplay v-if="castKind === 'airplay'" class="h-5 w-5" /><Cast v-else class="h-5 w-5" />

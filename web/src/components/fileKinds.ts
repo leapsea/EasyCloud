@@ -11,3 +11,10 @@ export function isTextFile(name: string, mime?: string): boolean {
 }
 
 export const isPdf = (name: string, mime?: string) => (mime ?? '').includes('pdf') || name.toLowerCase().endsWith('.pdf')
+
+/** 应用内播放器可打开的媒体类型；其他文件返回 null。 */
+export function mediaKind(mime?: string): 'video' | 'audio' | null {
+  if (mime?.startsWith('video/')) return 'video'
+  if (mime?.startsWith('audio/')) return 'audio'
+  return null
+}

@@ -8,6 +8,7 @@ import { useAuth } from '@/stores/auth'
 import { realtime } from '@/api/realtime'
 import Toasts from '@/components/Toasts.vue'
 import GlobalAudio from '@/components/GlobalAudio.vue'
+import GlobalVideo from '@/components/GlobalVideo.vue'
 import UploadPanel from '@/features/upload/UploadPanel.vue'
 import TransferButton from '@/features/upload/TransferButton.vue'
 import QuotaBar from '@/components/QuotaBar.vue'
@@ -131,4 +132,5 @@ const adminNav = [
   </div>
   <Toasts />
   <GlobalAudio v-if="!bare" />
+  <GlobalVideo v-if="!bare" />
 </template>

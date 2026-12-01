@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import OfficeOverlay from '@/features/office/OfficeOverlay.vue'
-import { isPdf, isTextFile } from '@/components/fileKinds'
+import { isPdf, isTextFile, mediaKind } from '@/components/fileKinds'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useMediaQuery } from '@vueuse/core'
-import { ChevronRight, Download, ExternalLink, FolderOpen, Info, LayoutGrid, List, LoaderCircle, Puzzle } from 'lucide-vue-next'
+import { ChevronRight, Download, ExternalLink, FolderOpen, Info, LayoutGrid, List, ListPlus, LoaderCircle, Puzzle } from 'lucide-vue-next'
 import { useAuth } from '@/stores/auth'
 import { ContextMenuContent, ContextMenuItem, ContextMenuPortal, ContextMenuRoot, ContextMenuSeparator, ContextMenuTrigger } from 'reka-ui'
 import PageHeader from '@/components/PageHeader.vue'
@@ -14,6 +14,7 @@ import { filesApi, type FileEntry } from '@/api/files'
 import type { ViewerPlugin } from '@/api/plugins'
 import { formatSize, formatTime, parentPath } from '@/components/format'
 import { usePlugins, isOffice } from '@/stores/plugins'
+import { usePlayer } from '@/stores/player'
 import { useToast } from '@/stores/toast'
 import GalleryView from '@/features/files/GalleryView.vue'
 import PreviewModal from '@/features/files/PreviewModal.vue'
@@ -159,6 +160,11 @@ function onContextMenu(ev: MouseEvent) {
   ctxEntry.value = el ? items.value.find((x) => x.path === el.dataset.path) ?? null : null
   if (ctxEntry.value) select(ctxEntry.value)
 }
+const player = usePlayer()
+function addToPlaylist(e: FileEntry) {
+  const n = player.add([e])
+  toast.info(n ? t('player.addedN', { n }) : t('player.alreadyAdded'))
+}
 const menuItem = 'flex cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-[var(--surface-muted)]'
 
 // Details panel, docked on wide screens like in the file manager.
@@ -254,6 +260,7 @@ const thumbUrl = (e: FileEntry) => `/api/files/thumb?size=128&path=${encodeURICo
           <ContextMenuPortal>
             <ContextMenuContent v-if="ctxEntry" class="z-50 min-w-44 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-[var(--shadow-pop)]">
               <ContextMenuItem :class="menuItem" @select="open(ctxEntry)"><ExternalLink class="h-3.5 w-3.5" />{{ $t('files.ctx.open') }}</ContextMenuItem>
+              <ContextMenuItem v-if="mediaKind(ctxEntry.mime)" :class="menuItem" @select="addToPlaylist(ctxEntry)"><ListPlus class="h-3.5 w-3.5" />{{ $t('player.addToPlaylist') }}</ContextMenuItem>
               <ContextMenuItem :class="menuItem" @select="download(ctxEntry)"><Download class="h-3.5 w-3.5" />{{ $t('common.download') }}</ContextMenuItem>
               <ContextMenuItem :class="menuItem" @select="openLocation(ctxEntry)"><FolderOpen class="h-3.5 w-3.5" />{{ $t('details.openLocation') }}</ContextMenuItem>
               <ContextMenuSeparator class="my-1 h-px bg-[var(--border)]" />
