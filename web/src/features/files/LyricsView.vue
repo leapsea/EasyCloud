@@ -39,7 +39,7 @@ onMounted(() => center(false))
 <template>
   <div
     ref="box" tabindex="0" role="region" :aria-label="$t('player.lyrics')"
-    class="relative overflow-y-auto overscroll-contain rounded-lg px-3 py-2 text-center outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+    class="no-scrollbar relative overflow-y-auto overscroll-contain rounded-lg px-3 py-2 text-center outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
     @wheel.passive="hold" @touchmove.passive="hold"
   >
     <p
