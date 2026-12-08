@@ -20,6 +20,8 @@ import { useUploads } from '@/stores/upload'
 import { useAuth } from '@/stores/auth'
 import Modal from '@/components/Modal.vue'
 import FolderPicker from './FolderPicker.vue'
+import { takeEntries, walk } from './dropEntries'
+import { ApiError } from '@/api/client'
 import PreviewModal from './PreviewModal.vue'
 import GalleryView from './GalleryView.vue'
 import DetailsPanel from './DetailsPanel.vue'
@@ -347,8 +349,30 @@ function onDrop(ev: DragEvent) {
   dragDepth = 0
   dragging.value = false
   if (!canWrite.value) { toast.warn(tr('toast.noWrite'), tr('toast.noWriteD')); return }
-  const files = [...(ev.dataTransfer?.files ?? [])]
-  if (files.length) uploads.add(files, dir.value)
+  const entries = takeEntries(ev.dataTransfer) // before any await: the drop data is gone afterwards
+  if (!entries) { // browser without the entries API: plain files only
+    const files = [...(ev.dataTransfer?.files ?? [])]
+    if (files.length) uploads.add(files, dir.value)
+    return
+  }
+  uploadDropped(entries, dir.value)
+}
+// Recreates dropped folders under the current folder, then uploads every file
+// into its own subfolder. A folder that already exists is merged into (files
+// with the same name are renamed by the upload, as for single files).
+async function uploadDropped(entries: FileSystemEntry[], base: string) {
+  let dropped
+  try { dropped = await walk(entries) } catch (e) { toast.error(e); return }
+  const abs = (rel: string) => (rel ? joinPath(base, rel) : base)
+  for (const d of dropped.dirs) {
+    try { await filesApi.mkdir(abs(d)) } catch (e) {
+      if (!(e instanceof ApiError && e.status === 409)) { toast.error(e, auth.user?.isAdmin); return }
+    }
+  }
+  if (dropped.dirs.length) load(true)
+  const byDir = new Map<string, File[]>()
+  for (const f of dropped.files) byDir.set(f.dir, [...(byDir.get(f.dir) ?? []), f.file])
+  for (const [rel, files] of byDir) uploads.add(files, abs(rel))
 }
 
 // Keyboard shortcuts
