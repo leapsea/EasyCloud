@@ -13,8 +13,13 @@ export interface SearchHit extends FileEntry { width?: number; height?: number }
 export interface TrashItem { id: string; originPath: string; isDir: boolean; size: number; deletedAt: string; expireAt: string }
 export type ConflictPolicy = 'fail' | 'rename' | 'overwrite'
 
+// Table of contents of an archive (read without extracting).
+export interface ArchiveItem { name: string; isDir: boolean; size: number; modTime: string }
+export interface ArchiveListing { entries: ArchiveItem[]; truncated: boolean }
+
 export const filesApi = {
   list: (path: string) => request<Listing>('GET', `/api/files/list?${qs({ path })}`),
+  archive: (path: string) => request<ArchiveListing>('GET', `/api/files/archive?${qs({ path })}`),
   mkdir: (path: string) => request<FileEntry>('POST', '/api/files/mkdir', { path }),
   rename: (path: string, name: string) => request<FileEntry>('POST', '/api/files/rename', { path, name }),
   move: (sources: string[], dest: string, onConflict: ConflictPolicy = 'fail') =>

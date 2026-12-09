@@ -23,6 +23,7 @@ import FolderPicker from './FolderPicker.vue'
 import { takeEntries, walk } from './dropEntries'
 import { ApiError } from '@/api/client'
 import PreviewModal from './PreviewModal.vue'
+import ArchivePreview from './ArchivePreview.vue'
 import GalleryView from './GalleryView.vue'
 import DetailsPanel from './DetailsPanel.vue'
 import ImageLightbox from './ImageLightbox.vue'
@@ -185,6 +186,7 @@ const preview = ref<FileEntry | null>(null)
 const officePath = ref<string | null>(null) // document open in the office editor overlay
 const pluginView = ref<{ e: FileEntry; p: ViewerPlugin } | null>(null)
 const shareTarget = ref<FileEntry | null>(null)
+const archiveView = ref<FileEntry | null>(null) // archive whose contents are shown
 const tasks = useTasks()
 const offTask = tasks.onFinished((t) => {
   if (t.status === 'done') toast.success(tr(`tasks.done.${t.kind}`))
@@ -233,6 +235,7 @@ async function open(e: FileEntry) {
   if (plugins.office && isOffice(e.name)) { officePath.value = e.path; return } // over the page: closing it keeps the list as it was
   const p = plugins.viewerFor(e.name, e.mime)
   if (p) { pluginView.value = { e, p }; return }
+  if (isArchive(e)) { archiveView.value = e; return }
   const i = images.value.findIndex((x) => x.path === e.path)
   if (i >= 0) { lightbox.value = i; return }
   if (/^(video|audio)\//.test(e.mime ?? '') || isPdf(e.name, e.mime) || isTextFile(e.name, e.mime)) preview.value = e
@@ -711,6 +714,10 @@ const rows = computed(() => virtualizer.value.getVirtualItems())
       :exclude="picker.mode === 'extract' ? [] : selectedEntries.filter((e) => e.isDir).map((e) => e.path)" @pick="doTransfer"
     />
     <OfficeOverlay :path="officePath" @close="officePath = null" />
+    <ArchivePreview
+      :entry="archiveView" :can-extract-here="canWrite" :can-extract-to="access !== 'nav'" @close="archiveView = null" @download="download"
+      @extract-here="(e) => { archiveView = null; extract(e, dir) }" @extract-to="(e) => { archiveView = null; extractTo(e) }"
+    />
     <PreviewModal :entry="preview" @close="preview = null" @download="download" />
     <PluginViewer :entry="pluginView?.e ?? null" :plugin="pluginView?.p ?? null" @close="pluginView = null" @download="download" />
     <ImageLightbox :images="images" :start="lightbox" @close="lightbox = null" @download="download" />

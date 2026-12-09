@@ -37,6 +37,7 @@ func Mount(r chi.Router, files *app.FileService, rec *audit.Recorder, log *slog.
 	r.Post("/files/copy", httpx.Handler(h.copy).With(log))
 	r.Post("/files/trash", httpx.Handler(h.trash).With(log))
 	r.Get("/files/zip", httpx.Handler(h.zip).With(log))
+	r.Get("/files/archive", httpx.Handler(h.archive).With(log))
 
 	r.Get("/trash", httpx.Handler(h.trashList).With(log))
 	r.Post("/trash/{id}/restore", httpx.Handler(h.restore).With(log))
@@ -46,6 +47,16 @@ func Mount(r chi.Router, files *app.FileService, rec *audit.Recorder, log *slog.
 
 func (h handlers) list(w http.ResponseWriter, r *http.Request) error {
 	l, err := h.files.List(r.Context(), httpx.Subject(r), r.URL.Query().Get("path"))
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, l)
+	return nil
+}
+
+// archive lists the contents of a zip/rar/7z/tar archive without extracting it.
+func (h handlers) archive(w http.ResponseWriter, r *http.Request) error {
+	l, err := h.files.ListArchive(r.Context(), httpx.Subject(r), r.URL.Query().Get("path"))
 	if err != nil {
 		return err
 	}

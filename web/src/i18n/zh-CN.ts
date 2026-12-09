@@ -945,5 +945,16 @@ export default {
     "usernameRule": "字母或数字开头，只能包含字母、数字、“.”“_”“-”，最长 32 位",
     "viewContent": "查看内容",
     "viewTitle": "{name} · 客户端看到的内容"
+  },
+  "archive": {
+    "path": "压缩包内路径",
+    "loading": "正在读取压缩包…",
+    "empty": "压缩包是空的",
+    "name": "名称",
+    "size": "大小",
+    "modified": "修改时间",
+    "items": "{n} 项",
+    "stats": "共 {n} 个文件，解压后 {size}",
+    "truncated": "条目过多，只显示前 10000 项"
   }
 } as const

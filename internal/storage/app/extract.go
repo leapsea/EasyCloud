@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/bodgit/sevenzip"
 	"github.com/nwaples/rardecode/v2"
@@ -62,6 +63,7 @@ type entry struct {
 	dir   bool
 	mode  os.FileMode
 	size  int64 // -1: unknown (some rar entries)
+	mod   time.Time
 	open  func() (io.ReadCloser, error)
 	isReg bool
 }
@@ -184,7 +186,7 @@ func (s *FileService) Extract(ctx context.Context, sub pathguard.Subject, raw, d
 		}
 		for _, zf := range zr.File {
 			zf := zf
-			entries = append(entries, entry{name: zf.Name, dir: zf.FileInfo().IsDir(), mode: zf.Mode(), size: int64(zf.UncompressedSize64),
+			entries = append(entries, entry{name: zf.Name, dir: zf.FileInfo().IsDir(), mode: zf.Mode(), size: int64(zf.UncompressedSize64), mod: zf.Modified,
 				isReg: zf.Mode().IsRegular(), open: func() (io.ReadCloser, error) { return zf.Open() }})
 			total += int64(zf.UncompressedSize64)
 		}
@@ -196,7 +198,7 @@ func (s *FileService) Extract(ctx context.Context, sub pathguard.Subject, raw, d
 		for _, zf := range zr.File {
 			zf := zf
 			info := zf.FileInfo()
-			entries = append(entries, entry{name: zf.Name, dir: info.IsDir(), mode: info.Mode(), size: int64(zf.UncompressedSize),
+			entries = append(entries, entry{name: zf.Name, dir: info.IsDir(), mode: info.Mode(), size: int64(zf.UncompressedSize), mod: zf.Modified,
 				isReg: info.Mode().IsRegular(), open: func() (io.ReadCloser, error) { return zf.Open() }})
 			total += int64(zf.UncompressedSize)
 		}
@@ -288,7 +290,7 @@ func streamEntries(kind string, f io.Reader) (next func() (entry, error), closeF
 			if h.UnKnownSize {
 				size = -1
 			}
-			return entry{name: h.Name, dir: h.IsDir, mode: h.Mode().Perm(), size: size,
+			return entry{name: h.Name, dir: h.IsDir, mode: h.Mode().Perm(), size: size, mod: h.ModificationTime,
 				isReg: !h.IsDir && h.LinkType == 0 && h.Mode().Type() == 0, open: func() (io.ReadCloser, error) { return io.NopCloser(rr), nil }}, nil
 		}, closeFn, nil
 	}
@@ -319,7 +321,7 @@ func streamEntries(kind string, f io.Reader) (next func() (entry, error), closeF
 		if err != nil {
 			return entry{}, errs.ErrInvalidInput.WithDetail("corrupt tar archive")
 		}
-		return entry{name: hdr.Name, dir: hdr.Typeflag == tar.TypeDir, mode: os.FileMode(hdr.Mode).Perm(), size: hdr.Size,
+		return entry{name: hdr.Name, dir: hdr.Typeflag == tar.TypeDir, mode: os.FileMode(hdr.Mode).Perm(), size: hdr.Size, mod: hdr.ModTime,
 			isReg: hdr.Typeflag == tar.TypeReg, open: func() (io.ReadCloser, error) { return io.NopCloser(tr), nil }}, nil
 	}, closeFn, nil
 }
@@ -381,4 +383,107 @@ func writeEntry(ctx context.Context, x *extractTarget, e entry) error {
 		_ = r.Remove(target)
 	}
 	return err
+}
+
+// maxListEntries caps an archive listing; the rest is reported as truncated.
+const maxListEntries = 10_000
+
+// ArchiveItem is one entry of an archive listing.
+type ArchiveItem struct {
+	Name    string    `json:"name"` // slash-separated path inside the archive
+	IsDir   bool      `json:"isDir"`
+	Size    int64     `json:"size"` // -1 when unknown
+	ModTime time.Time `json:"modTime"`
+}
+
+type ArchiveListing struct {
+	Entries   []ArchiveItem `json:"entries"`
+	Truncated bool          `json:"truncated"`
+}
+
+// ListArchive reads an archive's table of contents without extracting it.
+// Symlinks and other special entries are left out; names are only cleaned
+// for display (nothing is written, so they need no further validation).
+func (s *FileService) ListArchive(ctx context.Context, sub pathguard.Subject, raw string) (ArchiveListing, error) {
+	out := ArchiveListing{Entries: []ArchiveItem{}}
+	src, sh, err := s.check(ctx, sub, raw, pathguard.PermRead)
+	if err != nil {
+		return out, err
+	}
+	defer sh.Close()
+	kind := ArchiveKind(src.Name())
+	if kind == "" {
+		return out, errs.ErrInvalidInput.WithDetail("unsupported archive type")
+	}
+	f, err := sh.Root.Open(sh.Rel)
+	if err != nil {
+		return out, mapFSErr(err)
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() {
+		return out, errs.ErrNotFound
+	}
+	add := func(e entry) bool {
+		name := strings.Trim(strings.TrimPrefix(strings.ReplaceAll(e.name, "\\", "/"), "./"), "/")
+		if name == "" || (!e.dir && !e.isReg) {
+			return true
+		}
+		if len(out.Entries) >= maxListEntries {
+			out.Truncated = true
+			return false
+		}
+		out.Entries = append(out.Entries, ArchiveItem{Name: name, IsDir: e.dir, Size: e.size, ModTime: e.mod})
+		return true
+	}
+	switch kind {
+	case "zip":
+		zr, err := zip.NewReader(f, fi.Size())
+		if err != nil {
+			return out, errs.ErrInvalidInput.WithDetail("not a valid zip archive")
+		}
+		for _, zf := range zr.File {
+			if !add(entry{name: zf.Name, dir: zf.FileInfo().IsDir(), isReg: zf.Mode().IsRegular(), size: int64(zf.UncompressedSize64), mod: zf.Modified}) {
+				break
+			}
+		}
+	case "7z":
+		zr, err := sevenzip.NewReader(f, fi.Size())
+		if err != nil {
+			return out, errs.ErrInvalidInput.WithDetail("not a valid 7z archive (encrypted archives are not supported)")
+		}
+		for _, zf := range zr.File {
+			info := zf.FileInfo()
+			if !add(entry{name: zf.Name, dir: info.IsDir(), isReg: info.Mode().IsRegular(), size: int64(zf.UncompressedSize), mod: zf.Modified}) {
+				break
+			}
+		}
+	default:
+		// Sequential formats are read through (each entry's data is skipped).
+		next, closeFn, err := streamEntries(kind, f)
+		if err != nil {
+			return out, err
+		}
+		defer closeFn()
+		for {
+			if err := ctx.Err(); err != nil {
+				return out, err
+			}
+			e, err := next()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				if len(out.Entries) == 0 {
+					return out, err
+				}
+				out.Truncated = true // show what could be read of a damaged archive
+				break
+			}
+			if !add(e) {
+				break
+			}
+		}
+	}
+	return out, nil
 }

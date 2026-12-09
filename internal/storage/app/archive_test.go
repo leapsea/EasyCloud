@@ -89,3 +89,33 @@ func TestExtractMoreFormats(t *testing.T) {
 		}
 	}
 }
+
+func TestListArchive(t *testing.T) {
+	svc, dir := setup(t)
+	ctx := context.Background()
+	write(t, dir, "src/docs/sub/b.txt", "BB")
+	write(t, dir, "src/c.txt", "C")
+	for _, name := range []string{"p.zip", "p.tar.gz"} {
+		if _, err := svc.Compress(ctx, admin, []string{"/src/docs", "/src/c.txt"}, "/"+name); err != nil {
+			t.Fatal(err)
+		}
+		l, err := svc.ListArchive(ctx, admin, "/"+name)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got := map[string]int64{}
+		for _, e := range l.Entries {
+			if e.IsDir {
+				got[e.Name+"/"] = 0
+			} else {
+				got[e.Name] = e.Size
+			}
+		}
+		if l.Truncated || got["docs/sub/b.txt"] != 2 || got["c.txt"] != 1 || len(got) != 4 {
+			t.Fatalf("%s listing: %+v", name, l)
+		}
+	}
+	if _, err := svc.ListArchive(ctx, admin, "/src/c.txt"); code(err) != "INVALID_INPUT" {
+		t.Fatalf("non-archive: %v", err)
+	}
+}

@@ -945,5 +945,16 @@ export default {
     "usernameRule": "Starts with a letter or digit; letters, digits, \".\", \"_\" and \"-\" only (max 32)",
     "viewContent": "View content",
     "viewTitle": "{name} · what clients see"
+  },
+  "archive": {
+    "path": "Path in archive",
+    "loading": "Reading archive…",
+    "empty": "The archive is empty",
+    "name": "Name",
+    "size": "Size",
+    "modified": "Modified",
+    "items": "{n} items",
+    "stats": "{n} files, {size} unpacked",
+    "truncated": "Too many entries; showing the first 10,000"
   }
 } as const
