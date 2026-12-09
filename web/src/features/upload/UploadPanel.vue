@@ -2,7 +2,7 @@
 import { actionLabel } from '@/api/client'
 import { useI18n } from 'vue-i18n'
 import { Pause, Play, X } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, errorMessage } from '@/api/client'
 import { useUploads, type UploadItem } from '@/stores/upload'
@@ -33,7 +33,7 @@ function scheduleHide() {
 }
 watch(busy, (n, old) => {
   if (n > old) {
-    if (!old) failBase = failedAll.value
+    if (!old) { failBase = failedAll.value; startRound() }
     transferOpen.value = true
     clearTimeout(hideTimer)
   } else if (n === 0 && old > 0) scheduleHide()
@@ -42,18 +42,37 @@ function onEnter() { hovering = true; clearTimeout(hideTimer) }
 function onLeave() { hovering = false; if (!busy.value && transferOpen.value) scheduleHide() }
 onBeforeUnmount(() => clearTimeout(hideTimer))
 
-// One bar for uploads and tasks still in progress.
+// One bar for the current round: finished items / all items in the round.
+// A round starts when busy goes from 0 to >0; items that had already finished
+// before it are left out, so leftovers from earlier rounds don't inflate it.
+// Failed items count as finished; cancelled tasks drop out of both sides.
+const roundSkip = ref(new Set<string>())
+function startRound() {
+  const s = new Set<string>()
+  for (const i of up.items) if (i.state === 'done' || i.state === 'error') s.add(`u${i.id}`)
+  for (const t of tasks.visible) if (t.status !== 'running' && t.status !== 'queued') s.add(`t${t.id}`)
+  roundSkip.value = s
+}
 const progress = computed(() => {
+  const skip = roundSkip.value
   let done = 0, all = 0
-  for (const i of up.items) if (i.state === 'uploading' || i.state === 'queued' || i.state === 'paused') { done += i.sent; all += i.size }
-  for (const t of tasks.visible) if ((t.status === 'running' || t.status === 'queued') && t.totalBytes) { done += Math.min(t.doneBytes, t.totalBytes); all += t.totalBytes }
+  for (const i of up.items) {
+    if (skip.has(`u${i.id}`)) continue
+    all++
+    if (i.state === 'done' || i.state === 'error') done++
+  }
+  for (const t of tasks.visible) {
+    if (skip.has(`t${t.id}`) || t.status === 'cancelled') continue
+    all++
+    if (t.status === 'done' || t.status === 'failed') done++
+  }
   return all ? done / all : 0
 })
 const kindLabel = (k: Task['kind']) => t(`tasks.kind.${k}`)
 const taskPct = (t: Task) => (t.totalBytes ? Math.min(100, Math.round((t.doneBytes / t.totalBytes) * 100)) : t.status === 'done' ? 100 : 0)
 const taskName = (t: Task) => t.params.sources.length > 1 ? i18n('transfer.andOthers', { name: t.params.sources[0].split('/').pop() ?? '', n: t.params.sources.length }) : t.params.sources[0].split('/').pop()
 function clearAll() { up.clearFinished(); tasks.clearFinished().catch(() => {}) }
-const status = computed(() => (busy.value ? t('transfer.running', { n: busy.value }) : failedAll.value ? t('transfer.failedN', { n: failedAll.value }) : total.value ? t('transfer.allDone') : ''))
+const status = computed(() => (busy.value ? '' : failedAll.value ? t('transfer.failedN', { n: failedAll.value }) : total.value ? t('transfer.allDone') : ''))
 
 function pct(i: UploadItem) { return i.size ? Math.round((i.sent / i.size) * 100) : 100 }
 function action(i: UploadItem) {
@@ -74,7 +93,7 @@ function go(i: UploadItem) {
       role="region" :aria-label="$t('transfer.title')" @mouseenter="onEnter" @mouseleave="onLeave"
     >
       <header class="flex items-center gap-2 border-b border-[var(--border)] px-3 py-2 text-sm">
-        <span class="font-medium">{{ $t('transfer.title') }}<template v-if="status"> · {{ status }}</template></span>
+        <span class="shrink-0 font-medium">{{ $t('transfer.title') }}<template v-if="busy"> · <i18n-t keypath="transfer.running" scope="global"><template #n><span class="inline-block min-w-[3ch] tabular-nums">{{ busy }}</span></template></i18n-t></template><template v-else-if="status"> · {{ status }}</template></span>
         <div v-if="busy" class="h-1 flex-1 overflow-hidden rounded bg-[var(--border)]">
           <div class="h-full bg-brand-600 transition-[width] duration-300" :style="{ width: `${progress * 100}%` }" />
         </div>
