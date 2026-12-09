@@ -5,12 +5,12 @@ import { realtime } from '@/api/realtime'
 import { useAuth } from './auth'
 
 export interface Task {
-  id: string; kind: 'copy' | 'move' | 'extract' | 'videofix'; status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
+  id: string; kind: 'copy' | 'move' | 'extract' | 'compress' | 'videofix'; status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
   params: { sources: string[]; dest?: string }; doneBytes: number; totalBytes: number; message?: string; result?: string[]
   createdAt: string; updatedAt: string
 }
 
-// Background copy/move/extract tasks; progress arrives over the user's own WebSocket topic.
+// Background copy/move/extract/compress tasks; progress arrives over the user's own WebSocket topic.
 export const useTasks = defineStore('tasks', () => {
   const items = ref<Task[]>([])
   const listeners = new Set<(t: Task) => void>()
@@ -35,8 +35,10 @@ export const useTasks = defineStore('tasks', () => {
 
   async function create(kind: Task['kind'], sources: string[], dest?: string) {
     const t = await request<Task>('POST', '/api/tasks', { kind, sources, dest, onConflict: 'rename' })
-    upsert(t)
-    return t
+    // A fast task may already have pushed a later state over the socket; the
+    // response (always "queued") must not overwrite it.
+    if (!items.value.some((x) => x.id === t.id)) upsert(t)
+    return items.value.find((x) => x.id === t.id) ?? t
   }
   const cancel = (id: string) => request<void>('POST', `/api/tasks/${id}/cancel`)
   async function clearFinished() { await request<void>('DELETE', '/api/tasks'); items.value = items.value.filter((t) => t.status === 'queued' || t.status === 'running') }

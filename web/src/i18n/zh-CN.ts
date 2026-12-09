@@ -305,8 +305,6 @@ export default {
     "dropTo": "松开以上传到 {dir}",
     "empty": "空文件夹",
     "emptyDrop": "空文件夹 · 拖拽文件到这里上传",
-    "extract": "解压",
-    "extractStarted": "已开始解压，可在右下角查看进度",
     "filter": "筛选当前目录",
     "folderName": "文件夹名称",
     "found": "找到 {n} 项",
@@ -345,7 +343,17 @@ export default {
     "trashed": "已移入回收站（{n} 项）",
     "truncated": "（仅显示前 200 项）",
     "upload": "上传",
-    "view": "视图"
+    "view": "视图",
+    "extractHere": "解压到当前目录",
+    "extractTo": "解压到…",
+    "extractToTitle": "解压到",
+    "extractConfirm": "解压到此处",
+    "compress": "压缩…",
+    "compressTitle": "压缩",
+    "compressDesc": "已选择 {n} 项，压缩文件保存在当前目录。",
+    "compressName": "文件名",
+    "compressFormat": "格式",
+    "compressOk": "开始压缩"
   },
   "grants": {
     "clearFilter": "清除筛选",
@@ -647,14 +655,16 @@ export default {
       "copy": "复制完成",
       "extract": "解压完成",
       "move": "移动完成",
-      "videofix": "修复后的视频已保存"
+      "videofix": "修复后的视频已保存",
+      "compress": "压缩完成"
     },
     "failed": "任务失败：{message}",
     "kind": {
       "copy": "复制",
       "extract": "解压",
       "move": "移动",
-      "videofix": "保存修复视频"
+      "videofix": "保存修复视频",
+      "compress": "压缩"
     }
   },
   "textViewer": {
@@ -704,7 +714,7 @@ export default {
     "deletedForever": "已永久删除",
     "deletedForeverD": "共 {n} 项，无法恢复",
     "extractStarted": "已开始解压",
-    "extractStartedD": "可在右下角的传输列表查看进度",
+    "extractStartedD": "可在右上角的传输列表查看进度",
     "folderCreated": "文件夹已创建",
     "grantAdded": "已授权",
     "grantAddedD": "对方现在可以访问该目录",
@@ -768,7 +778,9 @@ export default {
     "userPwResetD": "该用户需要用新密码重新登录",
     "userSavedD": "用户信息已更新",
     "videoSaving": "正在保存修复版",
-    "videoSavingD": "{name}，可在任务列表查看进度"
+    "videoSavingD": "{name}，可在任务列表查看进度",
+    "compressStarted": "已开始压缩",
+    "compressStartedD": "可在右上角的传输列表查看进度"
   },
   "transfer": {
     "allDone": "已完成",

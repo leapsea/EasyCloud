@@ -3,7 +3,7 @@ import OfficeOverlay from '@/features/office/OfficeOverlay.vue'
 import { isPdf, isTextFile, mediaKind } from '@/components/fileKinds'
 import PageHeader from '@/components/PageHeader.vue'
 import { t as tr } from '@/i18n'
-import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, Ellipsis, ExternalLink, FolderInput, FolderOpen, FolderPlus, Info, LayoutGrid, List, ListPlus, LoaderCircle, PackageOpen, PencilLine, RotateCw, Search, SearchX, Share2, Trash2, Upload, X } from 'lucide-vue-next'
+import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, Ellipsis, ExternalLink, FolderInput, FolderOpen, FolderPlus, Info, LayoutGrid, List, ListPlus, LoaderCircle, PackageOpen, PackagePlus, PencilLine, RotateCw, Search, SearchX, Share2, Trash2, Upload, X } from 'lucide-vue-next'
 import {
   ContextMenuContent, ContextMenuItem, ContextMenuPortal, ContextMenuRoot, ContextMenuSeparator, ContextMenuTrigger,
   DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger,
@@ -192,9 +192,31 @@ const offTask = tasks.onFinished((t) => {
   scheduleRefresh()
 })
 onBeforeUnmount(offTask)
-const isArchive = (e: FileEntry) => !e.isDir && /\.(zip|tar|tgz|tar\.gz)$/i.test(e.name)
-async function extract(e: FileEntry) {
-  try { await tasks.create('extract', [e.path]); toast.info(tr('toast.extractStarted'), tr('toast.extractStartedD')) } catch (err) { toast.error(err, auth.user?.isAdmin) }
+const isArchive = (e: FileEntry) => !e.isDir && /\.(zip|rar|7z|tar|tgz|tar\.gz|txz|tar\.xz|tbz2?|tar\.bz2)$/i.test(e.name)
+// Extracts straight into dest (clashing top-level names are renamed by the server).
+async function extract(e: FileEntry, dest: string) {
+  try { await tasks.create('extract', [e.path], dest); toast.info(tr('toast.extractStarted'), tr('toast.extractStartedD')) } catch (err) { toast.error(err, auth.user?.isAdmin) }
+}
+const extractTarget = ref<FileEntry | null>(null) // archive waiting for "Extract to…"
+function extractTo(e: FileEntry) { extractTarget.value = e; picker.value = { open: true, mode: 'extract' } }
+
+// Compress: the archive goes into the current folder (renamed on conflict).
+const compressOpen = ref(false), compressName = ref(''), compressFormat = ref<'.zip' | '.tar.gz'>('.zip')
+function startCompress() {
+  const es = selectedEntries.value
+  if (!es.length) return
+  const one = es[0]
+  compressName.value = es.length === 1 ? (one.isDir ? one.name : one.name.replace(/(\.tar)?\.[^.]+$/, '') || one.name) : (dir.value.split('/').filter(Boolean).pop() ?? 'archive')
+  compressOpen.value = true
+}
+async function doCompress() {
+  const name = compressName.value.trim()
+  if (invalidName(name)) return
+  try {
+    await tasks.create('compress', selectedEntries.value.map((e) => e.path), joinPath(dir.value, name + compressFormat.value))
+    compressOpen.value = false
+    toast.info(tr('toast.compressStarted'), tr('toast.compressStartedD'))
+  } catch (err) { toast.error(err, auth.user?.isAdmin) }
 }
 function downloadZip() {
   const q = new URLSearchParams()
@@ -283,7 +305,7 @@ function setSort(key: SortKey) { sort.value = { key, asc: sort.value.key === key
 const mkdirOpen = ref(false), mkdirName = ref('')
 const renameOpen = ref(false), renameName = ref(''), renameTarget = ref<FileEntry | null>(null)
 const deleteOpen = ref(false)
-const picker = ref<{ open: boolean; mode: 'move' | 'copy' }>({ open: false, mode: 'move' })
+const picker = ref<{ open: boolean; mode: 'move' | 'copy' | 'extract' }>({ open: false, mode: 'move' })
 const busy = ref(false)
 
 async function run(fn: () => Promise<unknown>, ok?: string, detail?: string) {
@@ -327,6 +349,10 @@ async function doDelete(permanent = false) {
   deleteOpen.value = false
 }
 async function doTransfer(dest: string) {
+  if (picker.value.mode === 'extract') {
+    if (extractTarget.value) extract(extractTarget.value, dest)
+    return
+  }
   const paths = selectedEntries.value.map((e) => e.path)
   const mode = picker.value.mode
   // Folders and large selections run as background tasks with progress.
@@ -459,7 +485,11 @@ const rows = computed(() => virtualizer.value.getVirtualItems())
                   <DropdownMenuItem v-if="selectedEntries.length === 1 && !selectedEntries[0].isDir" class="flex cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-[var(--surface-muted)]" @select="download(selectedEntries[0])"><Download class="h-3.5 w-3.5" />{{ $t('common.download') }}</DropdownMenuItem>
                   <DropdownMenuItem v-else class="flex cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-[var(--surface-muted)]" @select="downloadZip"><Download class="h-3.5 w-3.5" />{{ $t('files.downloadZip') }}</DropdownMenuItem>
                   <DropdownMenuItem v-if="access !== 'nav'" class="flex cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-[var(--surface-muted)]" :disabled="selected.size !== 1" @select="shareTarget = selectedEntries[0]"><Share2 class="h-3.5 w-3.5" />{{ $t('files.share') }}</DropdownMenuItem>
-                  <DropdownMenuItem v-if="canWrite && selectedEntries.length === 1 && isArchive(selectedEntries[0])" class="flex cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-[var(--surface-muted)]" @select="extract(selectedEntries[0])"><PackageOpen class="h-3.5 w-3.5" />{{ $t('files.extract') }}</DropdownMenuItem>
+                  <DropdownMenuItem v-if="canWrite" class="flex cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-[var(--surface-muted)]" @select="startCompress"><PackagePlus class="h-3.5 w-3.5" />{{ $t('files.compress') }}</DropdownMenuItem>
+                  <template v-if="selectedEntries.length === 1 && isArchive(selectedEntries[0])">
+                    <DropdownMenuItem v-if="canWrite" class="flex cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-[var(--surface-muted)]" @select="extract(selectedEntries[0], dir)"><PackageOpen class="h-3.5 w-3.5" />{{ $t('files.extractHere') }}</DropdownMenuItem>
+                    <DropdownMenuItem v-if="access !== 'nav'" class="flex cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-[var(--surface-muted)]" @select="extractTo(selectedEntries[0])"><FolderInput class="h-3.5 w-3.5" />{{ $t('files.extractTo') }}</DropdownMenuItem>
+                  </template>
                 </DropdownMenuContent>
               </DropdownMenuPortal>
             </DropdownMenuRoot>
@@ -575,7 +605,11 @@ const rows = computed(() => virtualizer.value.getVirtualItems())
               <ContextMenuItem :class="menuItem" :disabled="hasProtected" @select="picker = { open: true, mode: 'move' }"><FolderInput class="h-3.5 w-3.5" />{{ $t('files.moveTo') }}</ContextMenuItem>
             </template>
             <ContextMenuItem v-if="access !== 'nav'" :class="menuItem" @select="picker = { open: true, mode: 'copy' }"><Copy class="h-3.5 w-3.5" />{{ $t('files.copyTo') }}</ContextMenuItem>
-            <ContextMenuItem v-if="canWrite && !ctxMulti && isArchive(ctxEntry)" :class="menuItem" @select="extract(ctxEntry)"><PackageOpen class="h-3.5 w-3.5" />{{ $t('files.extract') }}</ContextMenuItem>
+            <ContextMenuItem v-if="canWrite" :class="menuItem" @select="startCompress"><PackagePlus class="h-3.5 w-3.5" />{{ $t('files.compress') }}</ContextMenuItem>
+            <template v-if="!ctxMulti && isArchive(ctxEntry)">
+              <ContextMenuItem v-if="canWrite" :class="menuItem" @select="extract(ctxEntry, dir)"><PackageOpen class="h-3.5 w-3.5" />{{ $t('files.extractHere') }}</ContextMenuItem>
+              <ContextMenuItem v-if="access !== 'nav'" :class="menuItem" @select="extractTo(ctxEntry)"><FolderInput class="h-3.5 w-3.5" />{{ $t('files.extractTo') }}</ContextMenuItem>
+            </template>
             <ContextMenuSeparator class="my-1 h-px bg-[var(--border)]" />
             <ContextMenuItem :class="menuItem" :disabled="ctxMulti" @select="detailsPath = ctxEntry.path"><Info class="h-3.5 w-3.5" />{{ $t('files.ctx.details') }}</ContextMenuItem>
             <template v-if="canWrite">
@@ -651,10 +685,30 @@ const rows = computed(() => virtualizer.value.getVirtualItems())
       </template>
     </Modal>
 
+    <Modal v-model:open="compressOpen" :title="$t('files.compressTitle')" :description="$t('files.compressDesc', { n: selectedEntries.length })">
+      <form class="flex flex-col gap-3" @submit.prevent="doCompress">
+        <label class="flex flex-col gap-1 text-sm">{{ $t('files.compressName') }}
+          <div class="flex items-center gap-2">
+            <input v-model="compressName" class="input flex-1" autofocus />
+            <select v-model="compressFormat" class="input w-28" :aria-label="$t('files.compressFormat')">
+              <option value=".zip">.zip</option>
+              <option value=".tar.gz">.tar.gz</option>
+            </select>
+          </div>
+        </label>
+        <p v-if="compressName && invalidName(compressName)" class="text-xs text-red-600">{{ $t('files.invalidName') }}</p>
+      </form>
+      <template #footer>
+        <button class="btn" @click="compressOpen = false">{{ $t('common.cancel') }}</button>
+        <button class="btn btn-primary" :disabled="invalidName(compressName)" @click="doCompress">{{ $t('files.compressOk') }}</button>
+      </template>
+    </Modal>
+
     <FolderPicker
-      v-model:open="picker.open" :title="picker.mode === 'move' ? $t('files.moveToTitle') : $t('files.copyToTitle')" :start="dir"
-      :confirm-text="picker.mode === 'move' ? $t('files.moveHere') : $t('files.copyHere')"
-      :exclude="selectedEntries.filter((e) => e.isDir).map((e) => e.path)" @pick="doTransfer"
+      v-model:open="picker.open" :start="dir"
+      :title="picker.mode === 'move' ? $t('files.moveToTitle') : picker.mode === 'copy' ? $t('files.copyToTitle') : $t('files.extractToTitle')"
+      :confirm-text="picker.mode === 'move' ? $t('files.moveHere') : picker.mode === 'copy' ? $t('files.copyHere') : $t('files.extractConfirm')"
+      :exclude="picker.mode === 'extract' ? [] : selectedEntries.filter((e) => e.isDir).map((e) => e.path)" @pick="doTransfer"
     />
     <OfficeOverlay :path="officePath" @close="officePath = null" />
     <PreviewModal :entry="preview" @close="preview = null" @download="download" />

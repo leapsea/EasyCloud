@@ -23,6 +23,8 @@ const (
 	TaskCopy    = "copy"
 	TaskMove    = "move"
 	TaskExtract = "extract"
+	// TaskCompress packs Sources into the archive named by Dest (.zip/.tar.gz).
+	TaskCompress = "compress"
 	// TaskVideoFix saves a playback-fixed copy of a video next to it (see
 	// internal/media/playback); available once SetVideoFixer is called.
 	TaskVideoFix = "videofix"
@@ -115,7 +117,23 @@ func (m *TaskManager) Create(ctx context.Context, sub pathguard.Subject, kind st
 		}
 	case TaskExtract:
 		if len(p.Sources) != 1 || app.ArchiveKind(p.Sources[0]) == "" {
-			return Task{}, errs.ErrInvalidInput.WithDetail("extract needs exactly one zip/tar/tar.gz file")
+			return Task{}, errs.ErrInvalidInput.WithDetail("extract needs exactly one zip/rar/7z/tar/tar.gz/tar.xz/tar.bz2 file")
+		}
+		if p.Dest != "" { // optional: extract straight into this folder
+			if _, err := m.files.Stat(ctx, sub, p.Dest); err != nil {
+				return Task{}, err
+			}
+		}
+	case TaskCompress:
+		if len(p.Sources) == 0 || len(p.Sources) > 1000 {
+			return Task{}, errs.ErrInvalidInput.WithDetail("sources must contain 1..1000 items")
+		}
+		dp, err := pathguard.Parse(p.Dest)
+		if err != nil || dp.IsRoot() || app.CompressKind(dp.Name()) == "" {
+			return Task{}, errs.ErrInvalidInput.WithDetail("dest must be an archive path ending in .zip, .tar.gz or .tgz")
+		}
+		if _, err := m.files.Stat(ctx, sub, dp.Parent().Display()); err != nil {
+			return Task{}, err
 		}
 	case TaskVideoFix:
 		if m.videoFix == nil {
@@ -293,7 +311,13 @@ func (m *TaskManager) execute(parent context.Context, id string) {
 		result, err = m.files.Move(pctx, sub, t.Params.Sources, t.Params.Dest, t.Params.OnConflict)
 	case TaskExtract:
 		var dest string
-		dest, err = m.files.Extract(pctx, sub, t.Params.Sources[0])
+		dest, err = m.files.Extract(pctx, sub, t.Params.Sources[0], t.Params.Dest)
+		if dest != "" {
+			result = []string{dest}
+		}
+	case TaskCompress:
+		var dest string
+		dest, err = m.files.Compress(pctx, sub, t.Params.Sources, t.Params.Dest)
 		if dest != "" {
 			result = []string{dest}
 		}

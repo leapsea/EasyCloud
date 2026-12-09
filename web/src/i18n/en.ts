@@ -305,8 +305,6 @@ export default {
     "dropTo": "Drop to upload to {dir}",
     "empty": "Empty folder",
     "emptyDrop": "Empty folder · drop files here to upload",
-    "extract": "Extract",
-    "extractStarted": "Extraction started. Progress is shown at the bottom right.",
     "filter": "Filter this folder",
     "folderName": "Folder name",
     "found": "{n} result(s)",
@@ -345,7 +343,17 @@ export default {
     "trashed": "Moved {n} item(s) to the recycle bin",
     "truncated": " (showing the first 200)",
     "upload": "Upload",
-    "view": "View"
+    "view": "View",
+    "extractHere": "Extract here",
+    "extractTo": "Extract to…",
+    "extractToTitle": "Extract to",
+    "extractConfirm": "Extract here",
+    "compress": "Compress…",
+    "compressTitle": "Compress",
+    "compressDesc": "{n} items selected. The archive is saved in the current folder.",
+    "compressName": "File name",
+    "compressFormat": "Format",
+    "compressOk": "Compress"
   },
   "grants": {
     "clearFilter": "Clear filter",
@@ -647,14 +655,16 @@ export default {
       "copy": "Copy finished",
       "extract": "Extraction finished",
       "move": "Move finished",
-      "videofix": "Fixed video saved"
+      "videofix": "Fixed video saved",
+      "compress": "Compression finished"
     },
     "failed": "Task failed: {message}",
     "kind": {
       "copy": "Copy",
       "extract": "Extract",
       "move": "Move",
-      "videofix": "Save fixed video"
+      "videofix": "Save fixed video",
+      "compress": "Compress"
     }
   },
   "textViewer": {
@@ -704,7 +714,7 @@ export default {
     "deletedForever": "Permanently deleted",
     "deletedForeverD": "{n} item(s), cannot be restored",
     "extractStarted": "Extracting",
-    "extractStartedD": "Follow the progress in the transfer list",
+    "extractStartedD": "Follow the progress in the transfer list at the top right",
     "folderCreated": "Folder created",
     "grantAdded": "Access granted",
     "grantAddedD": "They can now access the folder",
@@ -768,7 +778,9 @@ export default {
     "userPwResetD": "The user must sign in again with the new password",
     "userSavedD": "The user was updated",
     "videoSaving": "Saving the fixed copy",
-    "videoSavingD": "{name} — follow it in the task list"
+    "videoSavingD": "{name} — follow it in the task list",
+    "compressStarted": "Compressing",
+    "compressStartedD": "Follow the progress in the transfer list at the top right"
   },
   "transfer": {
     "allDone": "Done",
