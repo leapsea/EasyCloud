@@ -298,6 +298,9 @@ export default {
       "folderDetails": "当前文件夹详情",
       "open": "打开"
     },
+    "deleteDesc": "已选择 {n} 项。移入回收站后可以恢复；永久删除后无法恢复。",
+    "deleteForever": "永久删除",
+    "deleteTitle": "删除",
     "downloadZip": "打包下载",
     "dropTo": "松开以上传到 {dir}",
     "empty": "空文件夹",
@@ -338,7 +341,6 @@ export default {
     "selectItem": "选择 {name}",
     "selected": "已选 {n} 项",
     "share": "分享",
-    "trashDesc": "将 {n} 项移入回收站，可在回收站中恢复。",
     "trashTitle": "移入回收站",
     "trashed": "已移入回收站（{n} 项）",
     "truncated": "（仅显示前 200 项）",
@@ -382,10 +384,18 @@ export default {
     "topLevel": "（无，顶级）"
   },
   "lightbox": {
+    "actual": "实际大小",
+    "fit": "适应窗口",
+    "flip": "水平翻转",
     "next": "下一张",
     "original": "原图",
     "prev": "上一张",
-    "preview": "预览图"
+    "preview": "预览图",
+    "rotateLeft": "向左旋转",
+    "rotateRight": "向右旋转",
+    "tools": "图片工具",
+    "zoomIn": "放大",
+    "zoomOut": "缩小"
   },
   "login": {
     "byCode": "动态码",
@@ -691,6 +701,8 @@ export default {
     "davEnabled": "账号已启用",
     "davEnabledD": "客户端现在可以连接",
     "davSavedD": "WebDAV 账号已更新",
+    "deletedForever": "已永久删除",
+    "deletedForeverD": "共 {n} 项，无法恢复",
     "extractStarted": "已开始解压",
     "extractStartedD": "可在右下角的传输列表查看进度",
     "folderCreated": "文件夹已创建",

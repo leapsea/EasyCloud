@@ -298,6 +298,9 @@ export default {
       "folderDetails": "Folder details",
       "open": "Open"
     },
+    "deleteDesc": "{n} item(s) selected. Items moved to the trash can be restored; permanently deleted items cannot.",
+    "deleteForever": "Delete permanently",
+    "deleteTitle": "Delete",
     "downloadZip": "Download as zip",
     "dropTo": "Drop to upload to {dir}",
     "empty": "Empty folder",
@@ -338,7 +341,6 @@ export default {
     "selectItem": "Select {name}",
     "selected": "{n} selected",
     "share": "Share",
-    "trashDesc": "Move {n} item(s) to the recycle bin. You can restore them from there.",
     "trashTitle": "Move to recycle bin",
     "trashed": "Moved {n} item(s) to the recycle bin",
     "truncated": " (showing the first 200)",
@@ -382,10 +384,18 @@ export default {
     "topLevel": "(none — top level)"
   },
   "lightbox": {
+    "actual": "Actual size",
+    "fit": "Fit to window",
+    "flip": "Flip horizontally",
     "next": "Next",
     "original": "Original",
     "prev": "Previous",
-    "preview": "Preview"
+    "preview": "Preview",
+    "rotateLeft": "Rotate left",
+    "rotateRight": "Rotate right",
+    "tools": "Image tools",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out"
   },
   "login": {
     "byCode": "Code",
@@ -691,6 +701,8 @@ export default {
     "davEnabled": "Account enabled",
     "davEnabledD": "Clients can connect now",
     "davSavedD": "The WebDAV account was updated",
+    "deletedForever": "Permanently deleted",
+    "deletedForeverD": "{n} item(s), cannot be restored",
     "extractStarted": "Extracting",
     "extractStartedD": "Follow the progress in the transfer list",
     "folderCreated": "Folder created",

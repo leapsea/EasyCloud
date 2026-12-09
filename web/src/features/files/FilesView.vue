@@ -13,7 +13,7 @@ import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'v
 import { useRoute, useRouter } from 'vue-router'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { useMediaQuery } from '@vueuse/core'
-import { filesApi, type FileEntry, type Listing } from '@/api/files'
+import { filesApi, trashApi, type FileEntry, type Listing } from '@/api/files'
 import { realtime } from '@/api/realtime'
 import { useToast } from '@/stores/toast'
 import { useUploads } from '@/stores/upload'
@@ -315,9 +315,15 @@ async function doRename() {
   await run(() => filesApi.rename(e.path, renameName.value.trim()), tr('toast.renamed'), `${e.name} → ${renameName.value.trim()}`)
   renameOpen.value = false
 }
-async function doDelete() {
+// permanent: move to the trash, then purge exactly the items just trashed
+// (the server has no direct delete, and this keeps both steps audited).
+async function doDelete(permanent = false) {
   const paths = selectedEntries.value.map((e) => e.path)
-  await run(() => filesApi.trash(paths), tr('toast.trashed'), tr('toast.trashedD', { n: paths.length }))
+  await run(async () => {
+    const { items } = await filesApi.trash(paths)
+    if (permanent) for (const it of items) await trashApi.purge(it.id)
+  }, permanent ? tr('toast.deletedForever') : tr('toast.trashed'),
+  tr(permanent ? 'toast.deletedForeverD' : 'toast.trashedD', { n: paths.length }))
   deleteOpen.value = false
 }
 async function doTransfer(dest: string) {
@@ -634,14 +640,14 @@ const rows = computed(() => virtualizer.value.getVirtualItems())
       </template>
     </Modal>
 
-    <Modal v-model:open="deleteOpen" :title="$t('files.trashTitle')" :description="$t('files.trashDesc', { n: selected.size })">
+    <Modal v-model:open="deleteOpen" :title="$t('files.deleteTitle')" :description="$t('files.deleteDesc', { n: selected.size })">
       <ul class="muted max-h-40 overflow-auto text-sm">
         <li v-for="e in selectedEntries.slice(0, 20)" :key="e.path" class="flex items-center gap-2 truncate"><FileIcon :entry="e" :size="16" />{{ e.name }}</li>
         <li v-if="selectedEntries.length > 20">{{ $t('files.andMore', { n: selectedEntries.length - 20 }) }}</li>
       </ul>
       <template #footer>
-        <button class="btn" @click="deleteOpen = false">{{ $t('common.cancel') }}</button>
-        <button class="btn btn-danger-solid" :disabled="busy" @click="doDelete">{{ $t('files.trashTitle') }}</button>
+        <button class="btn btn-danger" :disabled="busy" @click="doDelete(true)">{{ $t('files.deleteForever') }}</button>
+        <button class="btn btn-danger-solid" :disabled="busy" @click="doDelete()">{{ $t('files.trashTitle') }}</button>
       </template>
     </Modal>
 
