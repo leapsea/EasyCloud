@@ -10,6 +10,8 @@ import { useAuth } from '@/stores/auth'
 import { formatSize } from '@/components/format'
 import { useTasks, type Task } from '@/stores/tasks'
 import { transferOpen, useTransferCounts } from './transferPanel'
+import { useElementBounding, useWindowSize } from '@vueuse/core'
+import { miniRect } from '@/features/files/miniDrag'
 const { t } = useI18n()
 const i18n = t
 
@@ -18,6 +20,21 @@ const auth = useAuth()
 const router = useRouter()
 const tasks = useTasks()
 const { busy, failed: failedAll, total } = useTransferCounts()
+// Sits in the bottom corner; moves above the mini player only when it would
+// cover it (the player can be dragged anywhere), and stays put if there is no
+// room above it.
+const BASE = 16, GAP = 8
+const panel = ref<HTMLElement>()
+const { left: pLeft, right: pRight, height: pHeight } = useElementBounding(panel)
+const { height: vh } = useWindowSize({ includeScrollbar: false })
+const bottomPx = computed(() => {
+  const m = miniRect.value
+  if (!m || !pHeight.value) return BASE
+  const top = vh.value - BASE - pHeight.value, bottom = vh.value - BASE
+  if (pLeft.value >= m.right || pRight.value <= m.left || top >= m.bottom || bottom <= m.top) return BASE
+  const above = vh.value - m.top + GAP
+  return above + pHeight.value <= vh.value - BASE ? above : BASE
+})
 
 // Opens when new work starts; once everything has finished it hides after a
 // short pause, unless something failed in this round (then it stays until
@@ -89,7 +106,8 @@ function go(i: UploadItem) {
 <template>
   <Transition name="fade">
     <div
-      v-if="transferOpen" class="card fixed bottom-4 left-4 z-50 w-[min(92vw,380px)] shadow-xl sm:left-auto sm:right-4 sm:bottom-24"
+      v-if="transferOpen" ref="panel" class="card fixed left-4 z-50 w-[min(92vw,380px)] shadow-xl transition-[bottom] duration-200 sm:left-auto sm:right-4"
+      :style="{ bottom: `${bottomPx}px` }"
       role="region" :aria-label="$t('transfer.title')" @mouseenter="onEnter" @mouseleave="onLeave"
     >
       <header class="flex items-center gap-2 border-b border-[var(--border)] px-3 py-2 text-sm">
