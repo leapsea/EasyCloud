@@ -1,5 +1,6 @@
 import { ref, watch } from 'vue'
-import { filesApi, type FileEntry } from '@/api/files'
+import type { FileEntry } from '@/api/files'
+import { mediaSource } from './mediaSource'
 import { parentPath } from '@/components/format'
 
 export interface LyricLine { time: number; text: string }
@@ -111,10 +112,11 @@ export function useLyrics(track: () => FileEntry | null) {
     if (!e) return
     let found: Lyrics | null = null
     try {
-      const { entries } = await filesApi.list(parentPath(e.path))
+      const src = mediaSource.value
+      const entries = await src.list(parentPath(e.path))
       const file = pickLyricFile(e.name, entries)
       if (file && !ctl.signal.aborted) {
-        const res = await fetch(filesApi.downloadUrl(file.path, true), { credentials: 'same-origin', signal: ctl.signal })
+        const res = await fetch(src.url(file.path, true), { credentials: 'same-origin', signal: ctl.signal })
         if (res.ok) found = parseLyrics(file.name, decodeLyrics(await res.arrayBuffer()))
       }
     } catch { /* 视为没有歌词 */ }

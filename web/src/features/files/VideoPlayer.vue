@@ -5,7 +5,8 @@ import {
   Airplay, Cast, Copy, Download, FileVideo, Keyboard, LoaderCircle, Maximize, Maximize2, Minimize, Minus, PictureInPicture2,
   Check, ListVideo, Pause, Play, Repeat, RotateCcw, Save, SkipBack, SkipForward, Square, TriangleAlert, Volume1, Volume2, VolumeX, X,
 } from 'lucide-vue-next'
-import { filesApi, type FileEntry } from '@/api/files'
+import type { FileEntry } from '@/api/files'
+import { mediaSource } from './mediaSource'
 import { refDebounced } from '@vueuse/core'
 import { useModalLayer } from '@/components/modalStack'
 import { usePlayer } from '@/stores/player'
@@ -37,12 +38,15 @@ async function choose(path: string) {
   probing.value = true; src.value = ''; fixes.value = []
   let fixed = false
   try {
-    const r = await filesApi.playback(path)
-    fixed = r.fixed
-    if (seq === probeSeq) fixes.value = r.reasons
+    const pb = mediaSource.value.playback
+    if (pb) {
+      const r = await pb(path)
+      fixed = r.fixed
+      if (seq === probeSeq) fixes.value = r.reasons
+    }
   } catch { /* analysis unavailable: play the original */ }
   if (seq !== probeSeq) return
-  src.value = fixed ? filesApi.streamUrl(path) : filesApi.downloadUrl(path, true)
+  src.value = fixed && mediaSource.value.streamUrl ? mediaSource.value.streamUrl(path) : mediaSource.value.url(path, true)
   probing.value = false
 }
 const fixTip = computed(() => fixes.value.map((r) => t(`player.fix.${r}`)).join(' '))
@@ -145,6 +149,7 @@ function savePosition(path = props.entry?.path) {
   const v = video.value
   if (!path || !v || !duration.value) return
   const all = positions()
+  path = mediaSource.value.key + path
   delete all[path]
   // Nothing worth resuming near either end.
   const at = seeker.target() // where a seek still waiting its turn would land
@@ -166,7 +171,7 @@ function onLoaded() {
   v.volume = volume.value
   v.muted = muted.value
   v.playbackRate = rate.value
-  const at = props.entry ? positions()[props.entry.path] : undefined
+  const at = props.entry ? positions()[mediaSource.value.key + props.entry.path] : undefined
   if (at && at < duration.value - 10) {
     v.currentTime = at
     flash(t('player.resumed', { t: fmt(at) }))
@@ -211,7 +216,7 @@ function onProgress() {
 function onError() {
   if (fixes.value.length && props.entry) { // fixed stream failed: retry with the original
     fixes.value = []
-    src.value = filesApi.downloadUrl(props.entry.path, true)
+    src.value = mediaSource.value.url(props.entry.path, true)
     return
   }
   const code = video.value?.error?.code
@@ -273,6 +278,12 @@ function setRate(r: number) {
 function close() {
   savePosition()
   emit('close')
+}
+// A click outside the player minimizes it (as the audio player does); playback
+// goes on. An open menu takes that click first.
+function onBackdrop() {
+  if (menu.value) { menu.value = ''; return }
+  mini.value = true
 }
 // Double-click: fullscreen for the full player, back to full size for the mini one.
 function onDblClick() {
@@ -478,7 +489,7 @@ const icon = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-
       <!-- A plain layer rather than a dialog component: switching between modal
            (full size) and non-modal (minimized) must not remount the <video>.
            Opening animates; closing is instant (no leave animation to wait for). -->
-      <div v-if="!mini" class="vp-overlay fixed inset-0 bg-black/70 backdrop-blur-[2px]" :style="{ zIndex: z }" @click="close" />
+      <div v-if="!mini" class="vp-overlay fixed inset-0 bg-black/70 backdrop-blur-[2px]" :style="{ zIndex: z }" @click="onBackdrop" />
       <div
         ref="box" role="dialog" :aria-modal="mini ? undefined : 'true'" :aria-labelledby="titleId"
         class="vp-content fixed overflow-hidden bg-black shadow-[0_32px_80px_-12px_rgb(0_0_0/0.6)] outline-none"

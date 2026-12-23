@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount } from 'vue'
 import VideoPlayer from '@/features/files/VideoPlayer.vue'
-import { filesApi, type FileEntry } from '@/api/files'
+import type { FileEntry } from '@/api/files'
+import { mediaSource } from '@/features/files/mediaSource'
 import { usePlayer } from '@/stores/player'
 
 /**
@@ -11,7 +12,7 @@ import { usePlayer } from '@/stores/player'
 const player = usePlayer()
 function download(e: FileEntry) {
   const a = document.createElement('a')
-  a.href = filesApi.downloadUrl(e.path)
+  a.href = mediaSource.value.url(e.path)
   a.download = e.name
   a.click()
 }

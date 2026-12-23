@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Captions, Download, ListMusic, LoaderCircle, Maximize2, Minus, Music, Repeat, SkipForward, X } from 'lucide-vue-next'
 import AudioPlayer from '@/features/files/AudioPlayer.vue'
-import { filesApi } from '@/api/files'
+import { mediaSource } from '@/features/files/mediaSource'
 import { usePlayer } from '@/stores/player'
 import { useLyrics } from '@/features/files/lyrics'
 import { useMiniDrag } from '@/features/files/miniDrag'
@@ -19,7 +19,7 @@ const { t } = useI18n()
 const player = usePlayer()
 // The playlist also holds videos (GlobalVideo plays those): only audio shows here.
 const track = computed(() => (player.kind === 'audio' ? player.entry : null))
-const src = computed(() => (track.value ? filesApi.downloadUrl(track.value.path, true) : ''))
+const src = computed(() => (track.value ? mediaSource.value.url(track.value.path, true) : ''))
 
 // The mini bar can be dragged anywhere in the window.
 const box = ref<HTMLElement>()
@@ -39,7 +39,7 @@ function download() {
   const e = track.value
   if (!e) return
   const a = document.createElement('a')
-  a.href = filesApi.downloadUrl(e.path)
+  a.href = mediaSource.value.url(e.path)
   a.download = e.name
   a.click()
 }

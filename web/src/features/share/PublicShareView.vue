@@ -6,10 +6,14 @@ import { Cloud, Download, Eye, Link2Off } from 'lucide-vue-next'
 import Modal from '@/components/Modal.vue'
 import PluginViewer from '@/plugins/PluginViewer.vue'
 import ShareMedia from './ShareMedia.vue'
+import GlobalAudio from '@/components/GlobalAudio.vue'
+import GlobalVideo from '@/components/GlobalVideo.vue'
+import { usePlayer } from '@/stores/player'
+import { appSource, mediaSource } from '@/features/files/mediaSource'
 import { previewKind, viewerFor, type PreviewKind } from './preview'
 import type { ViewerPlugin } from '@/api/plugins'
 import FileIcon from '@/components/FileIcon.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { shareApi, type ShareMeta } from '@/api/share'
 import { ApiError, errorMessage } from '@/api/client'
@@ -57,12 +61,22 @@ const gallery = computed(() => entries.value.filter((e) => e.thumb).length >= Ma
 const kindOf = (name: string, mime?: string): PreviewKind | null =>
   meta.value?.preview ? previewKind(meta.value.viewers, name, mime) : null
 const previewUrl = (path: string) => shareApi.previewUrl(id, path, token.value)
+const player = usePlayer()
+mediaSource.value = {
+  key: `s:${id}:`,
+  url: (p, inline) => (inline ? previewUrl(p) : shareApi.downloadUrl(id, p, token.value)),
+  list: async (d) => (await shareApi.list(id, d)).entries,
+}
+onBeforeUnmount(() => { mediaSource.value = appSource })
 const preview = ref<{ entry: FileEntry; kind: Exclude<PreviewKind, 'plugin'> } | null>(null)
 const pluginView = ref<{ e: FileEntry; p: ViewerPlugin } | null>(null)
 function openFile(e: FileEntry) {
   const k = kindOf(e.name, e.mime)
   if (!k) return
   if (k === 'plugin') { pluginView.value = { e, p: viewerFor(meta.value?.viewers, e.name, e.mime)! }; return }
+  // Audio and video use the same app-wide players as inside the app: a click
+  // outside minimizes them instead of closing, and playback goes on.
+  if (k === 'audio' || k === 'video') { player.play(e); return }
   preview.value = { entry: e, kind: k }
 }
 const previewOpen = computed({ get: () => !!preview.value, set: (v) => { if (!v) preview.value = null } })
@@ -157,6 +171,8 @@ onMounted(loadMeta)
         <button class="btn btn-primary" @click="preview = null">{{ $t('common.close') }}</button>
       </template>
     </Modal>
+    <GlobalAudio />
+    <GlobalVideo />
     <PluginViewer :entry="pluginView?.e ?? null" :plugin="pluginView?.p ?? null" :resolve-url="resolveUrl" @close="pluginView = null" @download="downloadEntry" />
   </div>
 </template>
