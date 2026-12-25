@@ -877,6 +877,10 @@ export default {
   },
   "webdav": {
     "account": "账号",
+    "adaptive": "自适应码率（实时转码）",
+    "adaptiveBadge": "自适应码率",
+    "adaptiveHint": "视频显示为同名 .m3u8，播放器可选 640p / 1080p / 2K（不超过原片）。原视频不可见，整个账号只读。用 CPU 转码，负载较高，播放器需支持 HLS。",
+    "adaptiveUnavailable": "服务器上没有可用的 ffmpeg（需含 libx264），无法开启。",
     "addConfirm": "添加",
     "addData": "添加数据",
     "addDir": "添加目录",

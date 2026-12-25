@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/easycloud/easycloud/internal/database"
+	"github.com/easycloud/easycloud/internal/media/hls"
 	"github.com/easycloud/easycloud/internal/pathguard"
 	"github.com/easycloud/easycloud/internal/platform/errs"
 	"golang.org/x/crypto/bcrypt"
@@ -23,11 +24,13 @@ import (
 // A Config is one WebDAV endpoint (/dav/<slug>/) with its own account. Its
 // root lists the configured directories; nothing outside them is reachable.
 type Config struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Slug      string    `json:"slug"`
-	Username  string    `json:"username"`
-	Enabled   bool      `json:"enabled"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Slug     string `json:"slug"`
+	Username string `json:"username"`
+	Enabled  bool   `json:"enabled"`
+	// Adaptive 把视频替换成多码率 m3u8（实时转码），并使整个账号只读。
+	Adaptive  bool      `json:"adaptive"`
 	Dirs      []Dir     `json:"dirs"`
 	CreatedBy string    `json:"createdBy"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -87,6 +90,7 @@ func randomPassword() string {
 type Service struct {
 	db       *database.DB
 	dataRoot *os.Root
+	stream   *hls.Service
 
 	mu       sync.Mutex
 	authOK   map[string]authEntry // credential hash -> config id (bcrypt is slow; clients auth every request)
@@ -98,8 +102,8 @@ type authEntry struct {
 	at time.Time
 }
 
-func NewService(db *database.DB, dataRoot *os.Root) *Service {
-	return &Service{db: db, dataRoot: dataRoot, authOK: map[string]authEntry{}, failures: map[string][]time.Time{}}
+func NewService(db *database.DB, dataRoot *os.Root, stream *hls.Service) *Service {
+	return &Service{db: db, dataRoot: dataRoot, stream: stream, authOK: map[string]authEntry{}, failures: map[string][]time.Time{}}
 }
 
 func (s *Service) forget() {
@@ -110,12 +114,12 @@ func (s *Service) forget() {
 
 // ---------- persistence ----------
 
-const cfgCols = "id, name, slug, username, password_hash, enabled, created_by, created_at, updated_at"
+const cfgCols = "id, name, slug, username, password_hash, enabled, adaptive, created_by, created_at, updated_at"
 
 func scanCfg(r interface{ Scan(...any) error }) (Config, error) {
 	var c Config
 	var created, updated int64
-	err := r.Scan(&c.ID, &c.Name, &c.Slug, &c.Username, &c.hash, &c.Enabled, &c.CreatedBy, &created, &updated)
+	err := r.Scan(&c.ID, &c.Name, &c.Slug, &c.Username, &c.hash, &c.Enabled, &c.Adaptive, &c.CreatedBy, &created, &updated)
 	c.CreatedAt, c.UpdatedAt = time.Unix(created, 0).UTC(), time.Unix(updated, 0).UTC()
 	return c, err
 }
@@ -213,6 +217,7 @@ type Input struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
 	Enabled  *bool  `json:"enabled"`
+	Adaptive *bool  `json:"adaptive"`
 	Dirs     []Dir  `json:"dirs"`
 }
 
@@ -229,6 +234,11 @@ func (s *Service) normalize(in *Input) ([]Dir, error) {
 	}
 	if !userRe.MatchString(in.Username) {
 		return nil, invalid("username must match [A-Za-z0-9][A-Za-z0-9_.-]{0,31}")
+	}
+	if in.Adaptive != nil && *in.Adaptive {
+		if err := s.stream.Ready(); err != nil {
+			return nil, invalid("adaptive bitrate needs ffmpeg with libx264 on the server")
+		}
 	}
 	if len(in.Dirs) == 0 || len(in.Dirs) > maxEntries {
 		return nil, invalid(fmt.Sprintf("1-%d entries are required", maxEntries))
@@ -341,8 +351,8 @@ func (s *Service) Create(ctx context.Context, by string, in Input) (Config, stri
 		return Config{}, "", err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "INSERT INTO easycloud_dav_configs ("+cfgCols+") VALUES (?,?,?,?,?,?,?,?,?)",
-		id, in.Name, in.Slug, in.Username, string(hash), enabled, by, now, now); err != nil {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO easycloud_dav_configs ("+cfgCols+") VALUES (?,?,?,?,?,?,?,?,?,?)",
+		id, in.Name, in.Slug, in.Username, string(hash), enabled, in.Adaptive != nil && *in.Adaptive, by, now, now); err != nil {
 		if isDup(err) {
 			return Config{}, "", errs.ErrConflict.WithDetail("slug or username already in use")
 		}
@@ -371,13 +381,17 @@ func (s *Service) Update(ctx context.Context, id string, in Input) (Config, erro
 	if in.Enabled != nil {
 		enabled = *in.Enabled
 	}
+	adaptive := cur.Adaptive
+	if in.Adaptive != nil {
+		adaptive = *in.Adaptive
+	}
 	tx, err := s.db.W.BeginTx(ctx, nil)
 	if err != nil {
 		return Config{}, err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "UPDATE easycloud_dav_configs SET name = ?, slug = ?, username = ?, enabled = ?, updated_at = ? WHERE id = ?",
-		in.Name, in.Slug, in.Username, enabled, time.Now().Unix(), id); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE easycloud_dav_configs SET name = ?, slug = ?, username = ?, enabled = ?, adaptive = ?, updated_at = ? WHERE id = ?",
+		in.Name, in.Slug, in.Username, enabled, adaptive, time.Now().Unix(), id); err != nil {
 		if isDup(err) {
 			return Config{}, errs.ErrConflict.WithDetail("slug or username already in use")
 		}

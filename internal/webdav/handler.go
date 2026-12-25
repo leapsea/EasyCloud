@@ -36,6 +36,11 @@ func Handler(svc *Service, files *storageapp.FileService, root *os.Root, rec *au
 			http.Redirect(w, r, r.URL.Path+"/", http.StatusMovedPermanently)
 			return
 		}
+		// 多码率分片：很多播放器不会为子请求带上账号密码，凭地址里的随机会话 id 访问。
+		if hlsPrefix := Prefix + "/" + slug + "/" + streamDir + "/"; strings.HasPrefix(r.URL.Path, hlsPrefix) {
+			http.StripPrefix(hlsPrefix, svc.stream).ServeHTTP(w, r)
+			return
+		}
 		user, pass, ok := r.BasicAuth()
 		if !ok {
 			challenge(w, slug)
@@ -52,9 +57,18 @@ func Handler(svc *Service, files *storageapp.FileService, root *os.Root, rec *au
 		}
 		ls, _ := locks.LoadOrStore(c.ID, webdav.NewMemLS())
 		sub := pathguard.Subject{UserID: c.CreatedBy, Username: "webdav:" + c.Slug}
+		rebuild := func(c Config) *VFS { return NewVFS(files, root, c, sub) }
+		var fsys webdav.FileSystem = rebuild(c)
+		if c.Adaptive {
+			a := newAdaptiveFS(rebuild(c))
+			if a.serveMaster(w, r, svc, c, rebuild, log) {
+				return
+			}
+			fsys = a
+		}
 		h := &webdav.Handler{
 			Prefix:     Prefix + "/" + slug,
-			FileSystem: NewVFS(files, root, c, sub),
+			FileSystem: fsys,
 			LockSystem: ls.(webdav.LockSystem),
 			Logger: func(r *http.Request, err error) {
 				if action, ok := mutating[r.Method]; ok && err == nil {

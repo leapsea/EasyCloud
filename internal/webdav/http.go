@@ -22,7 +22,7 @@ func MountAdmin(r chi.Router, svc *Service, rec *audit.Recorder, log *slog.Logge
 		if err != nil {
 			return err
 		}
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "transcoding": svc.stream.Ready() == nil})
 		return nil
 	}))
 	r.Post("/webdav", h(func(w http.ResponseWriter, req *http.Request) error {

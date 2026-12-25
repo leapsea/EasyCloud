@@ -877,6 +877,10 @@ export default {
   },
   "webdav": {
     "account": "Account",
+    "adaptive": "Adaptive bitrate (live transcoding)",
+    "adaptiveBadge": "Adaptive bitrate",
+    "adaptiveHint": "Videos appear as .m3u8 files with the same name; players can pick 640p / 1080p / 2K (never above the source). Originals are hidden and the whole account is read-only. Transcoding is CPU-heavy, and the player must support HLS.",
+    "adaptiveUnavailable": "Not available: the server has no ffmpeg with libx264.",
     "addConfirm": "Add",
     "addData": "Add data",
     "addDir": "Add folder",

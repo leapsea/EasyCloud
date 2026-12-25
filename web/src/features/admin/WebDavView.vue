@@ -15,9 +15,10 @@ const { t } = useI18n()
 const toast = useToast()
 const items = ref<DavConfig[]>([])
 const loading = ref(true)
+const transcoding = ref(false) // the server can transcode (ffmpeg present)
 
 async function load() {
-  try { items.value = (await webdavApi.list()).items } catch (e) { toast.error(e) } finally { loading.value = false }
+  try { const r = await webdavApi.list(); items.value = r.items; transcoding.value = r.transcoding } catch (e) { toast.error(e) } finally { loading.value = false }
 }
 onMounted(load)
 
@@ -77,7 +78,7 @@ async function remove() {
       <article v-for="c in items" :key="c.id" class="card flex flex-col p-4" :class="!c.enabled && 'opacity-70'">
         <header class="flex items-start gap-3">
           <div class="min-w-0 flex-1">
-            <p class="truncate font-medium">{{ c.name }}</p>
+            <p class="flex items-center gap-2"><span class="truncate font-medium">{{ c.name }}</span><span v-if="c.adaptive" class="badge shrink-0">{{ $t('webdav.adaptiveBadge') }}</span></p>
           </div>
           <button
             role="switch" :aria-checked="c.enabled" :title="c.enabled ? $t('webdav.disable') : $t('webdav.enable')"
@@ -133,7 +134,7 @@ async function remove() {
               <FileIcon :entry="{ isDir: looksDir(n), name: n.path }" :size="16" />
               <span class="font-medium">{{ leafName(n) }}</span>
               <span class="muted min-w-0 flex-1 truncate font-mono text-xs" :title="n.path">← {{ n.path }}</span>
-              <span class="badge" :class="n.perm === 'rw' ? 'badge-success' : 'badge-warning'">{{ n.perm === 'rw' ? $t('grants.rw') : $t('files.readOnly') }}</span>
+              <span class="badge" :class="n.perm === 'rw' && !viewTarget.adaptive ? 'badge-success' : 'badge-warning'">{{ n.perm === 'rw' && !viewTarget.adaptive ? $t('grants.rw') : $t('files.readOnly') }}</span>
             </li>
           </template>
           <li v-for="d in viewTarget.dirs.filter((x) => x.missing)" :key="'m' + d.path" class="flex items-center gap-2 px-3 py-1 text-xs text-red-600">
@@ -147,7 +148,7 @@ async function remove() {
       </template>
     </Modal>
 
-    <DavEditor v-model:open="editOpen" :editing="editing" @saved="onSaved" />
+    <DavEditor :transcoding="transcoding" v-model:open="editOpen" :editing="editing" @saved="onSaved" />
 
     <Modal :open="!!creds" @update:open="(v) => { if (!v) creds = null }" :title="creds?.title ?? ''" :description="$t('webdav.credsOnce')" wide>
       <dl v-if="creds" class="grid grid-cols-[minmax(4rem,max-content)_1fr] items-center gap-x-3 gap-y-2 text-[13px]">

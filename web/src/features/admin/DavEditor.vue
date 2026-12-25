@@ -14,14 +14,14 @@ import { baseName, leafName, looksDir, toTree, type DataNode, type FolderNode, t
 // Creates or edits a WebDAV account. Left: the account. Right: what a client
 // sees at the root, as a tree — existing data shared directly, and folders
 // (only a name) that gather existing data. Nothing here touches files on disk.
-const props = defineProps<{ editing: DavConfig | null }>()
+const props = defineProps<{ editing: DavConfig | null; transcoding: boolean }>()
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ saved: [created: { item: DavConfig; password: string } | null] }>()
 const { t } = useI18n()
 const toast = useToast()
 
 // ---- account ----
-const form = ref({ name: '', username: '', password: '', slug: '', enabled: true })
+const form = ref({ name: '', username: '', password: '', slug: '', enabled: true, adaptive: false })
 const tree = ref<RootNode[]>([])
 const slugTouched = ref(false)
 const slugEditing = ref(false)
@@ -30,7 +30,7 @@ const busy = ref(false)
 watch([open, () => props.editing], ([o]) => {
   if (!o) return
   const c = props.editing
-  form.value = c ? { name: c.name, username: c.username, password: '', slug: c.slug, enabled: c.enabled } : { name: '', username: '', password: '', slug: '', enabled: true }
+  form.value = c ? { name: c.name, username: c.username, password: '', slug: c.slug, enabled: c.enabled, adaptive: c.adaptive } : { name: '', username: '', password: '', slug: '', enabled: true, adaptive: false }
   tree.value = c ? toTree(c.dirs) : []
   slugTouched.value = !!c
   slugEditing.value = false
@@ -161,7 +161,7 @@ async function save() {
   if (!canSave.value) return
   busy.value = true
   const body = {
-    name: form.value.name.trim(), slug: form.value.slug, username: form.value.username, enabled: form.value.enabled,
+    name: form.value.name.trim(), slug: form.value.slug, username: form.value.username, enabled: form.value.enabled, adaptive: form.value.adaptive,
     password: form.value.password || undefined,
     dirs: tree.value.flatMap((n) => n.kind === 'data'
       ? [{ path: n.path, alias: n.alias.trim(), perm: looksDir(n) ? n.perm : ('r' as const) }]
@@ -202,6 +202,13 @@ const rowBtn = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-md tex
           <span v-if="form.slug && !slugOk" class="hint !text-red-600">{{ $t('webdav.slugRule') }}</span>
         </div>
         <label class="flex items-center gap-2 text-sm"><input v-model="form.enabled" type="checkbox" />{{ $t('webdav.enabledLabel') }}</label>
+        <!-- 实时转码：服务器缺少 ffmpeg 时不能开启，但已开启的仍可关闭。 -->
+        <label class="flex items-start gap-2 text-sm" :class="!transcoding && !form.adaptive && 'opacity-60'">
+          <input v-model="form.adaptive" type="checkbox" class="mt-1" :disabled="!transcoding && !form.adaptive" />
+          <span>{{ $t('webdav.adaptive') }}
+            <span class="hint mt-0.5 block">{{ transcoding ? $t('webdav.adaptiveHint') : $t('webdav.adaptiveUnavailable') }}</span>
+          </span>
+        </label>
       </section>
 
       <!-- What clients see -->
@@ -277,7 +284,7 @@ const rowBtn = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-md tex
                 <button v-else type="button" class="shrink-0 text-[13px] font-medium hover:underline" :title="$t('webdav.rename')" @click="startRename(String(i))">{{ leafName(n) }}</button>
                 <span class="muted min-w-0 flex-1 truncate font-mono text-xs" :title="n.path">{{ n.path }}</span>
                 <button
-                  v-if="looksDir(n)" type="button" class="badge shrink-0 cursor-pointer" :class="n.perm === 'rw' ? 'badge-success' : 'badge-warning'"
+                  v-if="looksDir(n) && !form.adaptive" type="button" class="badge shrink-0 cursor-pointer" :class="n.perm === 'rw' ? 'badge-success' : 'badge-warning'"
                   :title="$t('webdav.togglePerm')" @click="togglePerm(n)"
                 >{{ n.perm === 'rw' ? $t('grants.rw') : $t('files.readOnly') }}</button>
                 <span v-else class="badge badge-warning shrink-0">{{ $t('files.readOnly') }}</span>

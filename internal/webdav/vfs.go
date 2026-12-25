@@ -77,7 +77,7 @@ func NewVFS(files *storageapp.FileService, root *os.Root, c Config, sub pathguar
 			continue
 		}
 		perm := pathguard.PermRead
-		if d.Perm == "rw" {
+		if d.Perm == "rw" && !c.Adaptive { // 实时转码的账号一律只读
 			perm = pathguard.PermRW
 		}
 		grants = append(grants, pathguard.Grant{Path: p, Perm: perm})

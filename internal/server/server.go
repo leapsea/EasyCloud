@@ -19,6 +19,7 @@ import (
 	"github.com/easycloud/easycloud/internal/filetoken"
 	"github.com/easycloud/easycloud/internal/identity"
 	"github.com/easycloud/easycloud/internal/index"
+	"github.com/easycloud/easycloud/internal/media/hls"
 	"github.com/easycloud/easycloud/internal/media/info"
 	"github.com/easycloud/easycloud/internal/media/playback"
 	"github.com/easycloud/easycloud/internal/monitor"
@@ -173,7 +174,9 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	officeSvc := office.New(plugins, files, ids, signer, rec, log)
 	shares := share.NewService(db, files, ids)
 	files.AddObserver(shares)
-	dav := webdav.NewService(db, root)
+	stream := hls.New(filepath.Join(cfg.Paths.AppData, "hls"), log)
+	s.closers = append(s.closers, stream.Close)
+	dav := webdav.NewService(db, root, stream)
 	files.AddObserver(dav)
 	shareHTTP := share.NewHTTP(shares, signer, thumbs, rec, log)
 	shareHTTP.SetViewers(func() any { return plugins.Viewers() })
