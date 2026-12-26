@@ -324,8 +324,9 @@ func (m *TaskManager) execute(parent context.Context, id string) {
 	m.update(ctx, t)
 
 	var done atomic.Int64
-	stop := make(chan struct{})
-	go func() { // throttle progress updates to every 500ms
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func(t Task) { // throttle progress updates to every 500ms
+		defer close(stopped)
 		tick := time.NewTicker(500 * time.Millisecond)
 		defer tick.Stop()
 		last := int64(-1)
@@ -341,7 +342,7 @@ func (m *TaskManager) execute(parent context.Context, id string) {
 				}
 			}
 		}
-	}()
+	}(t)
 	pctx := app.WithProgress(ctx, func(n int64) { done.Add(n) })
 
 	var result []string
@@ -375,7 +376,10 @@ func (m *TaskManager) execute(parent context.Context, id string) {
 			result = []string{dest}
 		}
 	}
+	// Wait for a progress update in flight: written after the final state, it
+	// would leave a finished task marked as running.
 	close(stop)
+	<-stopped
 	t.DoneBytes = done.Load()
 	switch {
 	case errors.Is(err, context.Canceled) || ctx.Err() != nil && parent.Err() == nil:
