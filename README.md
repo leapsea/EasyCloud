@@ -73,6 +73,8 @@ scripts/build-plugins.sh    # 构建并签名 plugins/ 下的插件，生成仓�
 | `EASYCLOUD_UPLOAD_MAX_FILE_SIZE` | `0`（不限） | 单文件上限，字节（可在仪表盘覆盖） |
 | `EASYCLOUD_UPLOAD_CHUNK_SIZE` | `16777216` | 分片大小；反向代理限制请求体时调小（可覆盖） |
 | `EASYCLOUD_TRASH_RETENTION_DAYS` | `30` | 回收站保留天数（可覆盖） |
+| `EASYCLOUD_ANONYMOUS_TOTAL_SIZE` / `..._MAX_FILE_SIZE` | `10737418240` / `1073741824` | 匿名网盘的总大小、单文件上限，字节（后台可覆盖；开关只在后台） |
+| `EASYCLOUD_ANONYMOUS_RETENTION_DAYS` | `7` | 匿名网盘文件保留天数，`0` 为不删除（后台可覆盖） |
 | `EASYCLOUD_METRICS_RAW_RETENTION_DAYS` / `..._MINUTE_...` | `7` / `90` | 监控数据保留（可覆盖） |
 | `EASYCLOUD_PLUGINS_TRUSTED_KEYS` | — | 信任的插件签名公钥（逗号分隔，base64） |
 | `EASYCLOUD_PLUGINS_ALLOW_UNSIGNED` | `false` | 允许安装未签名插件 |
@@ -85,6 +87,7 @@ scripts/build-plugins.sh    # 构建并签名 plugins/ 下的插件，生成仓�
 - **会话**：HttpOnly Cookie、SameSite=Lax、非同源写请求拒绝、登录限速；WebSocket 校验 Origin，目录订阅经过授权。
 - **插件**：ed25519 签名校验、Zip Slip 防护；查看器运行在 `sandbox="allow-scripts"` 的不透明源 iframe 中，只拿到当前文件的限时令牌；后端插件进程只继承无敏感信息的环境变量。
 - **分享与令牌**：分享以属主的实时权限读取，属主被停用或失去权限即失效；文件令牌为 HMAC 签名并在每次使用时重新校验。
+- **匿名网盘**：使用独立接口 `/api/anonymous/*` 和独立的访问控制，只能到达后台设定的那个目录；匿名身份不是用户，没有会话和授权，对其他接口无效。预览令牌限定单个文件且用途独立，与应用内令牌互不通用。
 - **OnlyOffice**：编辑器配置 JWT 签名；保存回调校验 JWT，且只从所配置的 Document Server 主机下载（防 SSRF）。
 
 已知限制：宿主机上创建的硬链接无法在应用层识别来源。

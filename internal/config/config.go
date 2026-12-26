@@ -49,6 +49,12 @@ type Config struct {
 		MaxFileSize int64 `koanf:"max_file_size"`
 		ChunkSize   int64 `koanf:"chunk_size"`
 	} `koanf:"upload"`
+	// Anonymous holds the initial limits of the public drive.
+	Anonymous struct {
+		TotalSize     int64 `koanf:"total_size"`
+		MaxFileSize   int64 `koanf:"max_file_size"`
+		RetentionDays int   `koanf:"retention_days"`
+	} `koanf:"anonymous"`
 	Trash struct {
 		RetentionDays int `koanf:"retention_days"`
 	} `koanf:"trash"`
@@ -89,6 +95,9 @@ func Load(yamlPath string) (*Config, error) {
 		"upload.max_file_size":          0,
 		"upload.chunk_size":             16 << 20,
 		"trash.retention_days":          30,
+		"anonymous.total_size":          10 << 30,
+		"anonymous.max_file_size":       1 << 30,
+		"anonymous.retention_days":      7,
 		"plugins.repository":            "https://raw.githubusercontent.com/leapsea/EasyCloud/plugin-index/index.json",
 		"metrics.raw_retention_days":    7,
 		"metrics.minute_retention_days": 90,
@@ -109,7 +118,7 @@ func Load(yamlPath string) (*Config, error) {
 	// Section prefixes are mapped explicitly so underscores inside keys survive.
 	err := k.Load(env.ProviderWithValue("EASYCLOUD_", ".", func(key, v string) (string, any) {
 		key = strings.ToLower(strings.TrimPrefix(key, "EASYCLOUD_"))
-		for _, sec := range []string{"paths", "http", "upload", "trash", "admin", "log", "metrics", "plugins"} {
+		for _, sec := range []string{"paths", "http", "upload", "trash", "admin", "log", "metrics", "plugins", "anonymous"} {
 			if strings.HasPrefix(key, sec+"_") {
 				return sec + "." + strings.TrimPrefix(key, sec+"_"), v
 			}

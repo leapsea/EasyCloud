@@ -9,10 +9,14 @@ import { t } from '@/i18n'
 
 export type UploadState = 'queued' | 'uploading' | 'paused' | 'done' | 'error'
 
+/** Where uploads go when not to the signed-in user's files (the anonymous drive). */
+export interface UploadTarget { endpoint: string; chunkSize: number }
+
 export interface UploadItem {
   id: number
   name: string
   dir: string
+  target?: UploadTarget
   size: number
   sent: number
   state: UploadState
@@ -36,8 +40,6 @@ const STALL_MS = 20_000
 // request. Long, because the server may be copying a big file into place.
 const AWAIT_MS = 5 * 60_000
 const MAX_STALL_RESTARTS = 5
-
-const statusOf = (err: Error) => (err as tus.DetailedError).originalResponse?.getStatus() ?? 0
 
 function toApiError(err: Error): ApiError | Error {
   const res = (err as tus.DetailedError).originalResponse
@@ -81,13 +83,14 @@ export const useUploads = defineStore('uploads', () => {
 
   function onFinished(fn: (dir: string) => void) { listeners.add(fn); return () => listeners.delete(fn) }
 
-  async function add(files: File[], dir: string) {
-    await loadConfig()
+  async function add(files: File[], dir: string, target?: UploadTarget) {
+    if (!target) await loadConfig() // needs a login; other targets bring their own chunk size
+    const size = target ? Math.min(target.chunkSize, proxyHinted ? chunkSize : Infinity) : chunkSize
     for (const file of files) {
-      const item: UploadItem = { id: ++seq, name: file.name, dir, size: file.size, sent: 0, state: 'queued', speed: 0 }
+      const item: UploadItem = { id: ++seq, name: file.name, dir, target, size: file.size, sent: 0, state: 'queued', speed: 0 }
       items.value.push(item)
       fileOf.set(item.id, file)
-      chunks.set(item.id, chunkSize)
+      chunks.set(item.id, size)
       uploads.set(item.id, makeUpload(items.value[items.value.length - 1], file, dir))
     }
     pump()
@@ -96,14 +99,14 @@ export const useUploads = defineStore('uploads', () => {
   function makeUpload(reactiveItem: UploadItem, file: File, dir: string): tus.Upload {
       let lastT = performance.now(), lastB = 0
       return new tus.Upload(file, {
-        endpoint: '/api/upload/',
+        endpoint: reactiveItem.target?.endpoint ?? '/api/upload/',
         chunkSize: chunks.get(reactiveItem.id) ?? chunkSize,
         retryDelays: [0, 1000, 3000, 5000, 10000],
         removeFingerprintOnSuccess: true,
         // Resume only an upload of the same file into the same folder: the
         // default fingerprint ignores the folder, so the same file sent to
         // another folder would resume the old upload and land in the old one.
-        fingerprint: async (f: File) => ['ec-tus', dir, f.name, f.type, f.size, f.lastModified].join('|'),
+        fingerprint: async (f: File) => [reactiveItem.target?.endpoint ?? 'ec-tus', dir, f.name, f.type, f.size, f.lastModified].join('|'),
         metadata: { filename: file.name, dir, onConflict: 'rename' },
         onChunkComplete(_len, accepted) {
           const w = watch.get(reactiveItem.id)
@@ -133,15 +136,17 @@ export const useUploads = defineStore('uploads', () => {
           pump()
         },
         onError(err) {
-          if (statusOf(err) === 413 && shrinkAndRetry(reactiveItem)) return
+          const e = toApiError(err)
+          // Only a proxy's 413 is about the chunk; the server's own means the file is too large.
+          if (e instanceof ApiError && e.code === 'PROXY_BODY_TOO_LARGE' && shrinkAndRetry(reactiveItem)) return
           reactiveItem.state = 'error'
-          reactiveItem.error = toApiError(err)
+          reactiveItem.error = e
           pump()
         },
-        // Do not retry client errors such as 413/404/409; they will not fix themselves.
+        // Do not retry client errors such as 413/404/409, nor 507 (no space left); they will not fix themselves.
         onShouldRetry(err) {
           const s = (err as tus.DetailedError).originalResponse?.getStatus() ?? 0
-          return s === 0 || s >= 500 || s === 423
+          return s === 0 || (s >= 500 && s !== 507) || s === 423
         },
       })
   }

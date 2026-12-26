@@ -24,6 +24,13 @@ var (
 	MetricsRawDays     = Key[int64]{"metrics.raw_retention_days", func(c *config.Config) int64 { return int64(c.Metrics.RawRetentionDays) }}
 	MetricsMinuteDays  = Key[int64]{"metrics.minute_retention_days", func(c *config.Config) int64 { return int64(c.Metrics.MinuteRetentionDays) }}
 
+	// The anonymous drive has its own admin page and validation, so its keys
+	// are not in All. It is off unless an administrator switches it on.
+	AnonymousEnabled       = Key[int64]{"anonymous.enabled", func(*config.Config) int64 { return 0 }}
+	AnonymousTotalSize     = Key[int64]{"anonymous.total_size", func(c *config.Config) int64 { return c.Anonymous.TotalSize }}
+	AnonymousMaxFileSize   = Key[int64]{"anonymous.max_file_size", func(c *config.Config) int64 { return c.Anonymous.MaxFileSize }}
+	AnonymousRetentionDays = Key[int64]{"anonymous.retention_days", func(c *config.Config) int64 { return int64(c.Anonymous.RetentionDays) }}
+
 	// All lists the Dashboard-overridable keys in display order.
 	All = []Key[int64]{UploadMaxFileSize, UploadChunkSize, TrashRetentionDays, MetricsRawDays, MetricsMinuteDays}
 )

@@ -14,7 +14,7 @@ const f = ref({ userId: '', action: '', path: '' })
 const more = ref(true)
 const loading = ref(false)
 
-const actionKeys = ['login', 'login.failed', 'password.change', 'file.upload', 'file.download', 'file.mkdir', 'file.rename', 'file.move', 'file.copy', 'file.trash', 'trash.restore', 'trash.purge', 'trash.empty', 'user.create', 'user.update', 'user.delete', 'user.password_reset', 'group.create', 'group.update', 'group.delete', 'grant.create', 'grant.delete', 'share.create', 'share.delete', 'share.download', 'setting.update', 'plugin.install', 'plugin.remove', 'plugin.toggle', 'office.save', 'app_password.create', 'app_password.delete', 'dav.put', 'dav.delete', 'dav.mkcol', 'dav.move', 'dav.copy', 'webdav.create', 'webdav.update', 'webdav.delete', 'webdav.password_reset']
+const actionKeys = ['login', 'login.failed', 'password.change', 'file.upload', 'file.download', 'file.mkdir', 'file.rename', 'file.move', 'file.copy', 'file.trash', 'trash.restore', 'trash.purge', 'trash.empty', 'user.create', 'user.update', 'user.delete', 'user.password_reset', 'group.create', 'group.update', 'group.delete', 'grant.create', 'grant.delete', 'share.create', 'share.delete', 'share.download', 'anonymous.update', 'anonymous.download', 'setting.update', 'plugin.install', 'plugin.remove', 'plugin.toggle', 'office.save', 'app_password.create', 'app_password.delete', 'dav.put', 'dav.delete', 'dav.mkcol', 'dav.move', 'dav.copy', 'webdav.create', 'webdav.update', 'webdav.delete', 'webdav.password_reset']
 const actionLabel = (k: string) => {
   const key = `audit.action.${k.replace(/\./g, '_')}`
   const v = t(key)

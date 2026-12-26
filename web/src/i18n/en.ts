@@ -75,6 +75,8 @@ export default {
   },
   "audit": {
     "action": {
+      "anonymous_download": "Anonymous drive download",
+      "anonymous_update": "Change anonymous drive settings",
       "app_password_create": "Create app password",
       "app_password_delete": "Revoke app password",
       "dav_copy": "WebDAV copy",
@@ -257,6 +259,11 @@ export default {
     "LAST_ADMIN": "At least one active administrator is required",
     "MOUNT_POINT": "This folder is a mount point (a separately mounted disk or folder); it cannot be deleted itself, only its contents.",
     "NETWORK": "Network error. Check your connection.",
+    "ANONYMOUS_OFF": "The anonymous drive is not available",
+    "ANONYMOUS_FULL": "The anonymous drive is full. Space is freed as files expire, or contact the administrator",
+    "ANONYMOUS_BAD_LOCATION": "The anonymous drive cannot use the root or personal spaces (/user): that would publish personal files",
+    "ANONYMOUS_DIR_IN_USE": "The chosen folder is not empty. So that its files are not published and expired, choose an empty folder or create one",
+    "ANONYMOUS_NOT_A_FOLDER": "The storage location is not a regular folder (it may be a file or a symbolic link); choose another",
     "NOT_FOUND": "File or folder not found",
     "OFFICE_MISCONFIGURED": "The OnlyOffice connector is misconfigured",
     "OFFICE_NOT_CONFIGURED": "The OnlyOffice connector is not configured",
@@ -419,6 +426,7 @@ export default {
   "nav": {
     "account": "My account",
     "admin": "Administration",
+    "anonymous": "Anonymous drive",
     "allShares": "All shares",
     "audit": "Audit log",
     "cat": {
@@ -573,6 +581,34 @@ export default {
     "updateTo": "Update to v{v}",
     "updated": "Updated {time}",
     "upload": "Install package (.zip)"
+  },
+  "anonymous": {
+    "days": "Keep files for",
+    "daysHelp": "Expired files are deleted permanently, not moved to the trash; 0 keeps them forever. Applies to every file in the folder, including those added by administrators, counted from when it was added. After lowering this, files already past the limit are deleted within an hour.",
+    "dropHere": "Drop to upload into this folder",
+    "enable": "Enable the anonymous drive",
+    "enableHelp": "Anyone who can reach this site may then browse, download and upload without signing in, but not delete or overwrite files. Think twice before exposing it to the internet.",
+    "expires": "deleted after {n} days",
+    "file": "File size limit",
+    "fileHelp": "0 means no separate limit. If the upload limit in Settings is smaller, that one applies.",
+    "files": "{n} files",
+    "browse": "Choose",
+    "location": "Storage location",
+    "locationHelp": "An empty folder in the data directory, created if missing; not the root or personal spaces (/user). Changing it does not move existing files: they stay where they are, hidden from visitors and no longer expiring.",
+    "manage": "Manage files",
+    "maxFile": "up to {size} per file",
+    "noFolders": "Folders cannot be uploaded",
+    "noFoldersD": "Folders were skipped. Choose files directly, or upload an archive",
+    "off": "Anonymous drive disabled",
+    "offD": "Existing files are kept; visitors no longer have access",
+    "on": "Anonymous drive enabled",
+    "onD": "Send the address to whoever needs it",
+    "open": "Open page",
+    "publicNotice": "Uploaded files are visible to every visitor",
+    "subtitle": "Public upload and download space without a login",
+    "total": "Total space",
+    "totalHelp": "New anonymous uploads are refused once it is full. Unfinished uploads count too and are released an hour after they stop.",
+    "used": "{used} of {total} used"
   },
   "publicShare": {
     "brand": "EasyCloud Share",

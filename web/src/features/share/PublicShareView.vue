@@ -15,7 +15,8 @@ import type { ViewerPlugin } from '@/api/plugins'
 import FileIcon from '@/components/FileIcon.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { shareApi, type ShareMeta } from '@/api/share'
+import { ANONYMOUS_ID, shareApi, type ShareMeta } from '@/api/share'
+import AnonymousUpload from './AnonymousUpload.vue'
 import { ApiError, errorMessage } from '@/api/client'
 import type { FileEntry } from '@/api/files'
 import { formatSize, formatTime } from '@/components/format'
@@ -23,7 +24,9 @@ const { t } = useI18n()
 
 // Public page for visitors: no login, no app chrome.
 const route = useRoute()
-const id = String(route.params.id)
+// The anonymous drive is shown by the same page: a public folder that also takes uploads.
+const anonymous = route.params.id === undefined
+const id = anonymous ? ANONYMOUS_ID : String(route.params.id)
 const meta = ref<ShareMeta | null>(null)
 const gone = ref('')
 const password = ref('')
@@ -45,13 +48,22 @@ async function unlock() {
     await loadMeta()
   } catch (e) { pwError.value = msg(e) }
 }
+// After an upload: new usage figures and the current folder, without leaving it.
+let refreshing = 0
+function refresh() {
+  clearTimeout(refreshing) // many small files finish at once
+  refreshing = window.setTimeout(async () => {
+    try { meta.value = await shareApi.meta(id) } catch (e) { gone.value = msg(e); return }
+    await openDir(dir.value)
+  }, 300)
+}
 async function openDir(p: string) {
   loading.value = true
   try { const l = await shareApi.list(id, p); dir.value = l.path; entries.value = l.entries } catch (e) { gone.value = msg(e) } finally { loading.value = false }
 }
 const crumbs = computed(() => {
   const segs = dir.value.split('/').filter(Boolean)
-  return [{ name: meta.value?.name ?? '', path: '/' }, ...segs.map((s, i) => ({ name: s, path: '/' + segs.slice(0, i + 1).join('/') }))]
+  return [{ name: anonymous ? t('nav.anonymous') : meta.value?.name ?? '', path: '/' }, ...segs.map((s, i) => ({ name: s, path: '/' + segs.slice(0, i + 1).join('/') }))]
 })
 const gallery = computed(() => entries.value.filter((e) => e.thumb).length >= Math.max(1, entries.value.length / 2))
 
@@ -67,7 +79,7 @@ mediaSource.value = {
   url: (p, inline) => (inline ? previewUrl(p) : shareApi.downloadUrl(id, p, token.value)),
   list: async (d) => (await shareApi.list(id, d)).entries,
 }
-onBeforeUnmount(() => { mediaSource.value = appSource })
+onBeforeUnmount(() => { mediaSource.value = appSource; clearTimeout(refreshing) })
 const preview = ref<{ entry: FileEntry; kind: Exclude<PreviewKind, 'plugin'> } | null>(null)
 const pluginView = ref<{ e: FileEntry; p: ViewerPlugin } | null>(null)
 function openFile(e: FileEntry) {
@@ -93,7 +105,7 @@ onMounted(loadMeta)
 <template>
   <div class="min-h-screen px-4 py-8">
     <div class="mx-auto max-w-4xl">
-      <div class="mb-6 flex items-center gap-2 text-lg font-semibold"><Cloud class="h-6 w-6 text-brand-600" fill="currentColor" :stroke-width="1.5" /> {{ $t('publicShare.brand') }}<span class="ml-auto flex gap-1.5"><LangToggle /><ThemeToggle /></span></div>
+      <div class="mb-6 flex items-center gap-2 text-lg font-semibold"><Cloud class="h-6 w-6 text-brand-600" fill="currentColor" :stroke-width="1.5" /> {{ anonymous ? $t('nav.anonymous') : $t('publicShare.brand') }}<span class="ml-auto flex gap-1.5"><LangToggle /><ThemeToggle /></span></div>
 
       <div v-if="gone" class="card p-10 text-center"><Link2Off class="mx-auto h-10 w-10 text-[var(--text-muted)]" :stroke-width="1.25" /><p class="mt-3">{{ gone }}</p></div>
 
@@ -109,6 +121,8 @@ onMounted(loadMeta)
 
       <template v-else-if="meta">
         <div class="card flex flex-wrap items-center gap-3 p-4">
+          <AnonymousUpload v-if="meta.upload" :info="meta.upload" :dir="dir" @uploaded="refresh" />
+          <template v-else>
           <FileIcon :entry="{ isDir: meta.isDir, mime: meta.mime, name: meta.name }" :size="36" />
           <div class="min-w-0 flex-1">
             <p class="truncate font-medium">{{ meta.name }}</p>
@@ -121,6 +135,7 @@ onMounted(loadMeta)
           <button v-if="single && singleKind === 'plugin'" class="btn" @click="openFile(single)"><Eye class="h-4 w-4" />{{ $t('publicShare.preview') }}</button>
           <a v-if="!meta.isDir" class="btn btn-primary" :href="shareApi.downloadUrl(id, '/', token)"><Download class="h-4 w-4" />{{ $t('common.download') }}</a>
           <a v-else class="btn btn-primary" :href="shareApi.zipUrl(id, dir, token)"><Download class="h-4 w-4" />{{ dir !== '/' ? $t('publicShare.zipFolder') : $t('files.downloadZip') }}</a>
+          </template>
         </div>
 
         <div v-if="single && singleKind && singleKind !== 'plugin'" class="mt-4" :class="singleKind === 'audio' ? '' : 'card p-2'">

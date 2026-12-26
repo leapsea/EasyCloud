@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -40,6 +41,8 @@ const (
 )
 
 type Service struct {
+	base     string // URL prefix the uploads live under
+	public   *publicUploads
 	files    *app.FileService
 	settings settings.Resolver
 	store    filestore.FileStore
@@ -51,11 +54,15 @@ type Service struct {
 }
 
 func NewService(dataRoot string, files *app.FileService, s settings.Resolver, rec *audit.Recorder, log *slog.Logger) (*Service, error) {
+	return newService(BasePath, nil, dataRoot, files, s, rec, log)
+}
+
+func newService(base string, public *publicUploads, dataRoot string, files *app.FileService, s settings.Resolver, rec *audit.Recorder, log *slog.Logger) (*Service, error) {
 	dir := filepath.Join(dataRoot, filepath.FromSlash(app.UploadDir))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	svc := &Service{files: files, settings: s, store: filestore.New(dir), dir: dir, audit: rec, log: log}
+	svc := &Service{base: base, public: public, files: files, settings: s, store: filestore.New(dir), dir: dir, audit: rec, log: log}
 	svc.probe()
 	// Only the extensions the web client uses. Concatenation is left out on
 	// purpose: a "final" upload names other uploads by ID, and tusd neither
@@ -70,7 +77,7 @@ func NewService(dataRoot string, files *app.FileService, s settings.Resolver, re
 	svc.locker.UseIn(composer)
 
 	h, err := tus.NewHandler(tus.Config{
-		BasePath:                  BasePath,
+		BasePath:                  base,
 		StoreComposer:             composer,
 		RespectForwardedHeaders:   true,
 		DisableDownload:           true,
@@ -134,6 +141,11 @@ func (s *Service) preCreate(hook tus.HookEvent) (tus.HTTPResponse, tus.FileInfoC
 			WithAction(errs.Action{Key: "uploadLimit", Label: "Adjust the upload limit", Route: "/admin/settings", Focus: settings.UploadMaxFileSize.Name, Role: "admin"}))
 	}
 	name, dir := info.MetaData[metaFilename], info.MetaData[metaDir]
+	if s.public != nil {
+		if dir, err = s.public.space.Path(ctx, dir); err != nil {
+			return tus.HTTPResponse{}, tus.FileInfoChanges{}, tusErr(err)
+		}
+	}
 	if err := s.files.CheckUploadTarget(ctx, sub, dir, name, info.Size); err != nil {
 		return tus.HTTPResponse{}, tus.FileInfoChanges{}, tusErr(err)
 	}
@@ -145,7 +157,14 @@ func (s *Service) preCreate(hook tus.HookEvent) (tus.HTTPResponse, tus.FileInfoC
 	if policy != string(app.ConflictOverwrite) && policy != string(app.ConflictFail) {
 		policy = string(app.ConflictRename)
 	}
-	return tus.HTTPResponse{}, tus.FileInfoChanges{MetaData: tus.MetaData{
+	id := "" // chosen by tusd
+	if s.public != nil {
+		policy = string(app.ConflictRename) // visitors must not replace each other's files
+		if id, err = s.reserve(ctx, sub.UserID, info.Size); err != nil {
+			return tus.HTTPResponse{}, tus.FileInfoChanges{}, tusErr(err)
+		}
+	}
+	return tus.HTTPResponse{}, tus.FileInfoChanges{ID: id, MetaData: tus.MetaData{
 		metaFilename: name, metaDir: dir, metaOnConflict: policy, metaOwner: sub.UserID,
 	}}, nil
 }
@@ -156,7 +175,7 @@ func (s *Service) preFinish(hook tus.HookEvent) (tus.HTTPResponse, error) {
 	if err != nil {
 		return tus.HTTPResponse{}, tusErr(err)
 	}
-	return tus.HTTPResponse{Header: tus.HTTPHeader{"X-Easycloud-Path": headerPath(e.Path)}}, nil
+	return tus.HTTPResponse{Header: tus.HTTPHeader{"X-Easycloud-Path": headerPath(s.shown(hook.Context, e.Path))}}, nil
 }
 
 func (s *Service) place(ctx context.Context, sub pathguard.Subject, info tus.FileInfo, remote string) (domain.FileEntry, error) {
@@ -167,6 +186,7 @@ func (s *Service) place(ctx context.Context, sub pathguard.Subject, info tus.Fil
 		return e, err
 	}
 	_ = os.Remove(filepath.Join(s.dir, info.ID+".info"))
+	s.release(info.ID)
 	s.audit.Record(audit.Entry{UserID: sub.UserID, Username: sub.Username, Action: "file.upload", Path: e.Path,
 		Detail: strconv.FormatInt(e.Size, 10), IP: hostOnly(remote)})
 	return e, nil
@@ -218,7 +238,7 @@ func (s *Service) finishStale(w http.ResponseWriter, r *http.Request, id string)
 	h.Set("Upload-Offset", strconv.FormatInt(info.Size, 10))
 	h.Set("Upload-Length", strconv.FormatInt(info.Size, 10))
 	h.Set("Cache-Control", "no-store")
-	h.Set("X-Easycloud-Path", headerPath(e.Path))
+	h.Set("X-Easycloud-Path", headerPath(s.shown(ctx, e.Path)))
 	w.WriteHeader(http.StatusOK)
 	return true
 }
@@ -232,7 +252,7 @@ func (s *Service) finishStale(w http.ResponseWriter, r *http.Request, id string)
 // let such a request skip the check. The override header is refused outright
 // as well, as is Upload-Concat; the web client sends neither.
 func (s *Service) Handler() http.Handler {
-	inner := http.StripPrefix(strings.TrimSuffix(BasePath, "/"), s.handler)
+	inner := http.StripPrefix(strings.TrimSuffix(s.base, "/"), s.handler)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-HTTP-Method-Override") != "" {
 			httpx.WriteError(w, r, s.log, errs.ErrInvalidInput.WithDetail("X-HTTP-Method-Override is not supported"))
@@ -242,7 +262,7 @@ func (s *Service) Handler() http.Handler {
 			httpx.WriteError(w, r, s.log, errs.ErrInvalidInput.WithDetail("Upload-Concat is not supported"))
 			return
 		}
-		id := strings.Trim(strings.TrimPrefix(r.URL.Path, BasePath), "/")
+		id := strings.Trim(strings.TrimPrefix(r.URL.Path, s.base), "/")
 		if id != "" && !s.ownedBy(r.Context(), id, httpx.Subject(r).UserID) {
 			http.NotFound(w, r)
 			return
@@ -251,6 +271,13 @@ func (s *Service) Handler() http.Handler {
 			return
 		}
 		inner.ServeHTTP(w, r)
+		if s.public != nil && r.Method == http.MethodPost {
+			// Created: from here on the .info file carries the reservation, so
+			// cancelling the upload frees its space at once.
+			if loc := w.Header().Get("Location"); loc != "" {
+				s.release(path.Base(loc))
+			}
+		}
 	})
 }
 

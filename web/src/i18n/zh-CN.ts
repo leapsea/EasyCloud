@@ -75,6 +75,8 @@ export default {
   },
   "audit": {
     "action": {
+      "anonymous_download": "匿名网盘下载",
+      "anonymous_update": "修改匿名网盘设置",
       "app_password_create": "创建应用密码",
       "app_password_delete": "撤销应用密码",
       "dav_copy": "WebDAV 复制",
@@ -257,6 +259,11 @@ export default {
     "LAST_ADMIN": "至少需要保留一名启用状态的管理员",
     "MOUNT_POINT": "这是一个挂载点（单独挂载的磁盘或目录），不能删除它本身，可以删除其中的内容。",
     "NETWORK": "网络错误，请检查连接",
+    "ANONYMOUS_OFF": "匿名网盘未开启",
+    "ANONYMOUS_FULL": "匿名网盘空间不足。文件到期清理后会释放空间，也可联系管理员",
+    "ANONYMOUS_BAD_LOCATION": "匿名网盘不能使用根目录或个人空间（/user），否则会公开其中的个人文件",
+    "ANONYMOUS_DIR_IN_USE": "选择的文件夹不为空。为避免公开并自动清理其中的文件，请选择空文件夹或新建一个",
+    "ANONYMOUS_NOT_A_FOLDER": "存储位置不是普通文件夹（可能是文件或符号链接），请换一个位置",
     "NOT_FOUND": "文件或目录不存在",
     "OFFICE_MISCONFIGURED": "OnlyOffice 连接器配置不完整",
     "OFFICE_NOT_CONFIGURED": "尚未配置 OnlyOffice 连接器",
@@ -419,6 +426,7 @@ export default {
   "nav": {
     "account": "我的账号",
     "admin": "管理",
+    "anonymous": "匿名网盘",
     "allShares": "全部分享",
     "audit": "审计日志",
     "cat": {
@@ -573,6 +581,34 @@ export default {
     "updateTo": "更新到 v{v}",
     "updated": "更新于 {time}",
     "upload": "安装插件包（.zip）"
+  },
+  "anonymous": {
+    "days": "文件保留天数",
+    "daysHelp": "到期后永久删除，不进回收站；0 表示不自动删除。对该目录里的所有文件生效，包括管理员放入的文件，从放入时算起。调小后，已到期的文件会在一小时内删除。",
+    "dropHere": "松开鼠标，上传到当前文件夹",
+    "enable": "开启匿名网盘",
+    "enableHelp": "开启后，任何能访问本站的人无需登录即可浏览、下载和上传，但不能删除或覆盖文件。暴露到公网前请谨慎。",
+    "expires": "{n} 天后自动删除",
+    "file": "单文件大小限制",
+    "fileHelp": "0 表示不单独限制。「系统设置」里的单文件上传上限更小时，以更小的为准。",
+    "files": "{n} 个文件",
+    "browse": "选择",
+    "location": "存储位置",
+    "locationHelp": "数据目录内的一个空文件夹，不存在时自动创建；不能是根目录或个人空间（/user）。更换位置不会移动已有文件：它们留在原处，访客不再可见，也不再自动清理。",
+    "manage": "管理文件",
+    "maxFile": "单文件最大 {size}",
+    "noFolders": "不支持上传文件夹",
+    "noFoldersD": "已跳过文件夹，请直接选择文件或打包后上传",
+    "off": "匿名网盘已关闭",
+    "offD": "已有文件保留，访客无法再访问",
+    "on": "匿名网盘已开启",
+    "onD": "把地址发给需要的人即可使用",
+    "open": "打开页面",
+    "publicNotice": "上传的文件对所有访客公开",
+    "subtitle": "无需登录的公共上传与下载空间",
+    "total": "匿名空间总大小",
+    "totalHelp": "空间用满后拒绝新的匿名上传。未传完的文件也占用空间，停传一小时后释放。",
+    "used": "已用 {used} / {total}"
   },
   "publicShare": {
     "brand": "EasyCloud 分享",

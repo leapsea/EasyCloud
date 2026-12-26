@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ThemeToggle from '@/components/ThemeToggle.vue'
-import { Building2, FileText, Package, Film, Image as ImageIcon, Music, HardDrive, LogOut, PanelLeftClose, PanelLeftOpen, CircleUserRound, Cloud, FolderOpen, Globe, LayoutDashboard, Puzzle, ScrollText, Settings, Share2, ShieldCheck, Trash2, Users } from 'lucide-vue-next'
+import { Building2, FileText, Package, Film, Image as ImageIcon, Music, HardDrive, LogOut, PanelLeftClose, PanelLeftOpen, CircleUserRound, CloudUpload, Cloud, FolderOpen, Globe, LayoutDashboard, Puzzle, ScrollText, Settings, Share2, ShieldCheck, Trash2, Users } from 'lucide-vue-next'
 import { computed, provide, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
@@ -54,6 +54,7 @@ const adminNav = [
   { to: '/admin/audit', label: 'nav.audit', icon: ScrollText },
   { to: '/admin/shares', label: 'nav.allShares', icon: Globe },
   { to: '/admin/webdav', label: 'nav.webdav', icon: HardDrive },
+  { to: '/admin/anonymous', label: 'nav.anonymous', icon: CloudUpload },
   { to: '/admin/plugins', label: 'nav.plugins', icon: Puzzle },
   { to: '/admin/settings', label: 'nav.settings', icon: Settings },
 ]

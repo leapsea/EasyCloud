@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/easycloud/easycloud/internal/anonymous"
 	"github.com/easycloud/easycloud/internal/audit"
 	"github.com/easycloud/easycloud/internal/config"
 	"github.com/easycloud/easycloud/internal/database"
@@ -176,6 +177,19 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	officeSvc := office.New(plugins, files, ids, signer, rec, log)
 	shares := share.NewService(db, files, ids)
 	files.AddObserver(shares)
+	// The anonymous drive runs on copies of the file and thumbnail services that
+	// authorize with its own guard; the application's guard never learns of it.
+	anon := anonymous.New(root, set, log)
+	files.AddObserver(anon)
+	anonFiles := files.WithGuard(anon.Guard())
+	anonUpload, err := transfer.NewPublicService("/api"+anonymous.Prefix+"/upload/", anon, dataRoot, anonFiles, set, rec, log)
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	anonHTTP := anonymous.NewHTTP(anon, anonFiles,
+		thumb.New(anon.Guard(), dataRoot, filepath.Join(cfg.Paths.AppData, "thumbs"), plugins, log),
+		signer, func() any { return plugins.Viewers() }, rec, log)
 	stream := hls.New(filepath.Join(cfg.Paths.AppData, "hls"), log)
 	s.closers = append(s.closers, stream.Close)
 	dav := webdav.NewService(db, root, stream)
@@ -209,6 +223,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 			ids.PathMoved(ctx, from, to)
 			shares.PathMoved(ctx, from, to)
 			dav.PathMoved(ctx, from, to)
+			anon.PathMoved(ctx, from, to)
 		},
 	}, log)
 	s.Indexer = indexer
@@ -261,6 +276,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		mountRaw(api, signer, ids, files, log)
 		officeSvc.MountPublic(api, log)
 		shareHTTP.MountPublic(api)
+		anonHTTP.MountPublic(api, anonUpload.Handler())
 		api.Group(func(p chi.Router) {
 			p.Use(idHTTP.Require)
 			idHTTP.Mount(p)
@@ -285,6 +301,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 				idHTTP.MountAdmin(a)
 				monitor.MountAdmin(a, metricStore, collector, systemExtra, log)
 				shareHTTP.MountAdmin(a)
+				anonHTTP.MountAdmin(a)
 				webdav.MountAdmin(a, dav, rec, log)
 				plugin.MountAdmin(a, plugins, plugin.HTTPFetcher, func(r *http.Request, action, detail string) {
 					sub := httpx.Subject(r)
@@ -305,6 +322,8 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		tasks.Run,
 		files.StartTrashReaper,
 		upload.StartJanitor,
+		anonUpload.StartPublicJanitor,
+		anon.Run,
 		every(time.Hour, func(ctx context.Context) {
 			ids.PurgeExpiredSessions(ctx)
 			thumbs.Prune(180 * 24 * time.Hour)
