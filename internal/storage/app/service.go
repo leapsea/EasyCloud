@@ -778,6 +778,17 @@ func (s *FileService) Replace(ctx context.Context, sub pathguard.Subject, raw st
 // the final name once complete, so a failed or cancelled write leaves nothing
 // behind. Progress and cancellation follow WithProgress / ctx.
 func (s *FileService) CreateFile(ctx context.Context, sub pathguard.Subject, raw string, r io.Reader, size int64) (domain.FileEntry, error) {
+	return s.CreateWith(ctx, sub, raw, size, ConflictFail, func(out *os.File) error {
+		_, err := io.Copy(&progressWriter{w: out, ctx: ctx, report: progressFrom(ctx)}, r)
+		return err
+	})
+}
+
+// CreateWith is CreateFile for content produced by write, which gets the open
+// temporary file (an external program may fill it, so its size is only an
+// estimate and the quota is checked again at the end). With ConflictRename a
+// taken name becomes "name (1).ext", also when it is taken while writing.
+func (s *FileService) CreateWith(ctx context.Context, sub pathguard.Subject, raw string, size int64, policy ConflictPolicy, write func(*os.File) error) (domain.FileEntry, error) {
 	p, h, err := s.check(ctx, sub, raw, pathguard.PermWrite)
 	if err != nil {
 		return domain.FileEntry{}, err
@@ -789,7 +800,7 @@ func (s *FileService) CreateFile(ctx context.Context, sub pathguard.Subject, raw
 	if fi, err := h.Root.Stat(path.Dir(h.Rel)); err != nil || !fi.IsDir() {
 		return domain.FileEntry{}, errs.ErrNotFound
 	}
-	if _, err := h.Root.Lstat(h.Rel); err == nil {
+	if _, err := h.Root.Lstat(h.Rel); err == nil && policy != ConflictRename {
 		return domain.FileEntry{}, errs.ErrConflict.WithDetail(p.Name())
 	}
 	if err := s.checkQuota(ctx, sub, p, size); err != nil {
@@ -801,13 +812,39 @@ func (s *FileService) CreateFile(ctx context.Context, sub pathguard.Subject, raw
 		return domain.FileEntry{}, mapFSErr(err)
 	}
 	defer h.Root.Remove(tmp) // gone after the link below, or on any failure
-	_, err = io.Copy(&progressWriter{w: out, ctx: ctx, report: progressFrom(ctx)}, r)
+	err = write(out)
+	written := size
+	if fi, serr := out.Stat(); serr == nil {
+		written = fi.Size()
+	}
 	if cerr := out.Close(); err == nil {
 		err = cerr
+	}
+	if err == nil && written > size {
+		err = s.checkQuota(ctx, sub, p, written)
 	}
 	if err != nil {
 		return domain.FileEntry{}, err
 	}
+	want, wantRel := p, h.Rel
+	for i := 1; ; i++ {
+		e, err := s.claim(h, tmp, p)
+		if ae, ok := errs.As(err); policy != ConflictRename || i >= 1000 || !ok || ae.Code != errs.ErrConflict.Code {
+			if err == nil {
+				s.publish("created", p.Parent())
+			}
+			return e, err
+		}
+		ext := path.Ext(want.Name())
+		if p, err = want.Parent().Join(fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(want.Name(), ext), i, ext)); err != nil {
+			return domain.FileEntry{}, errs.ErrInvalidPath
+		}
+		h.Rel = path.Join(path.Dir(wantRel), p.Name())
+	}
+}
+
+// claim gives the finished temporary file its final name, never replacing anything.
+func (s *FileService) claim(h pathguard.Handle, tmp string, p pathguard.RelPath) (domain.FileEntry, error) {
 	// A hard link takes the name only if it is still free (a file created by
 	// someone else meanwhile is not overwritten). Filesystems without hard
 	// links fall back to check-then-rename.
@@ -822,7 +859,6 @@ func (s *FileService) CreateFile(ctx context.Context, sub pathguard.Subject, raw
 			return domain.FileEntry{}, mapFSErr(err)
 		}
 	}
-	s.publish("created", p.Parent())
 	fi, err := h.Root.Stat(h.Rel)
 	if err != nil {
 		return domain.FileEntry{}, mapFSErr(err)
@@ -863,6 +899,13 @@ type progressKey struct{}
 // WithProgress attaches a byte counter to ctx; long copies report through it.
 func WithProgress(ctx context.Context, fn func(n int64)) context.Context {
 	return context.WithValue(ctx, progressKey{}, fn)
+}
+
+// ReportProgress adds n to the counter attached by WithProgress, if any.
+func ReportProgress(ctx context.Context, n int64) {
+	if fn := progressFrom(ctx); fn != nil {
+		fn(n)
+	}
 }
 
 func progressFrom(ctx context.Context) func(int64) {

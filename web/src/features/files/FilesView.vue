@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import OfficeOverlay from '@/features/office/OfficeOverlay.vue'
 import { isPdf, isTextFile, mediaKind } from '@/components/fileKinds'
+import { openTranscode, videosOf } from './transcode'
 import PageHeader from '@/components/PageHeader.vue'
 import { t as tr } from '@/i18n'
-import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, Ellipsis, ExternalLink, FolderInput, FolderOpen, FolderPlus, Info, LayoutGrid, List, ListPlus, LoaderCircle, PackageOpen, PackagePlus, PencilLine, RotateCw, Search, SearchX, Share2, Trash2, Upload, X } from 'lucide-vue-next'
+import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, Ellipsis, ExternalLink, FileVideo, FolderInput, FolderOpen, FolderPlus, Info, LayoutGrid, List, ListPlus, LoaderCircle, PackageOpen, PackagePlus, PencilLine, RotateCw, Search, SearchX, Share2, Trash2, Upload, X } from 'lucide-vue-next'
 import {
   ContextMenuContent, ContextMenuItem, ContextMenuPortal, ContextMenuRoot, ContextMenuSeparator, ContextMenuTrigger,
   DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger,
@@ -609,6 +610,7 @@ const rows = computed(() => virtualizer.value.getVirtualItems())
             </template>
             <ContextMenuItem v-if="access !== 'nav'" :class="menuItem" @select="picker = { open: true, mode: 'copy' }"><Copy class="h-3.5 w-3.5" />{{ $t('files.copyTo') }}</ContextMenuItem>
             <ContextMenuItem v-if="canWrite" :class="menuItem" @select="startCompress"><PackagePlus class="h-3.5 w-3.5" />{{ $t('files.compress') }}</ContextMenuItem>
+            <ContextMenuItem v-if="canWrite && videosOf(ctxMedia).length" :class="menuItem" @select="openTranscode(ctxMedia)"><FileVideo class="h-3.5 w-3.5" />{{ $t('transcode.menu') }}</ContextMenuItem>
             <template v-if="!ctxMulti && isArchive(ctxEntry)">
               <ContextMenuItem v-if="canWrite" :class="menuItem" @select="extract(ctxEntry, dir)"><PackageOpen class="h-3.5 w-3.5" />{{ $t('files.extractHere') }}</ContextMenuItem>
               <ContextMenuItem v-if="access !== 'nav'" :class="menuItem" @select="extractTo(ctxEntry)"><FolderInput class="h-3.5 w-3.5" />{{ $t('files.extractTo') }}</ContextMenuItem>

@@ -31,7 +31,8 @@ const probeTimeout = 20 * time.Second
 
 var errNoVideo = errors.New("no playable video stream")
 
-func inputArgs() []string {
+// InputArgs 是读取用户文件时必须带上的 ffmpeg/ffprobe 参数。
+func InputArgs() []string {
 	return []string{"-format_whitelist", formats, "-protocol_whitelist", "file"}
 }
 
@@ -39,7 +40,7 @@ func inputArgs() []string {
 func probe(ctx context.Context, bin string, f *os.File) (source, error) {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	args := append([]string{"-v", "error"}, inputArgs()...)
+	args := append([]string{"-v", "error"}, InputArgs()...)
 	cmd := exec.CommandContext(ctx, bin, append(args, "-print_format", "json", "-show_format", "-show_streams", "/dev/fd/3")...)
 	cmd.ExtraFiles = []*os.File{f}
 	out, err := cmd.Output()

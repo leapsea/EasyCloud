@@ -22,11 +22,13 @@ import (
 	"github.com/easycloud/easycloud/internal/media/hls"
 	"github.com/easycloud/easycloud/internal/media/info"
 	"github.com/easycloud/easycloud/internal/media/playback"
+	"github.com/easycloud/easycloud/internal/media/transcode"
 	"github.com/easycloud/easycloud/internal/monitor"
 	"github.com/easycloud/easycloud/internal/office"
 	"github.com/easycloud/easycloud/internal/pathguard"
 	"github.com/easycloud/easycloud/internal/platform/eventbus"
 	"github.com/easycloud/easycloud/internal/platform/httpx"
+	_ "github.com/easycloud/easycloud/internal/platform/mimetypes" // 登记视频类型
 	"github.com/easycloud/easycloud/internal/plugin"
 	"github.com/easycloud/easycloud/internal/realtime"
 	"github.com/easycloud/easycloud/internal/settings"
@@ -191,6 +193,8 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		},
 		func(uid string, t transfer.Task) { hub.Broadcast("tasks:"+uid, t) }, log)
 	tasks.SetVideoFixer(player.SaveFixed)
+	converter := transcode.New(files, stream, rec, log)
+	tasks.SetTranscoder(converter)
 	plugins.SetAccountSource(func(ctx context.Context) (*pluginsdk.SyncRequest, error) {
 		req, err := ids.ProtocolSnapshot(ctx)
 		if req != nil {
@@ -262,6 +266,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 			idHTTP.Mount(p)
 			storagehttp.Mount(p, files, rec, log)
 			playback.Mount(p, player, log)
+			transcode.Mount(p, converter, log)
 			info.Mount(p, info.New(files, log), log)
 			index.Mount(p, idxStore, guard, log)
 			index.MountCategories(p, idxStore, guard, thumbs, log)

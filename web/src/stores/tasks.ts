@@ -2,10 +2,11 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { request } from '@/api/client'
 import { realtime } from '@/api/realtime'
+import type { TranscodeOptions } from '@/api/files'
 import { useAuth } from './auth'
 
 export interface Task {
-  id: string; kind: 'copy' | 'move' | 'extract' | 'compress' | 'videofix'; status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
+  id: string; kind: 'copy' | 'move' | 'extract' | 'compress' | 'videofix' | 'transcode'; status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
   params: { sources: string[]; dest?: string }; doneBytes: number; totalBytes: number; message?: string; result?: string[]
   createdAt: string; updatedAt: string
 }
@@ -33,8 +34,8 @@ export const useTasks = defineStore('tasks', () => {
     if (id) { unsub = realtime.subscribe(`tasks:${id}`, (d) => upsert(d as Task), load); load() }
   }, { immediate: true })
 
-  async function create(kind: Task['kind'], sources: string[], dest?: string) {
-    const t = await request<Task>('POST', '/api/tasks', { kind, sources, dest, onConflict: 'rename' })
+  async function create(kind: Task['kind'], sources: string[], dest?: string, transcode?: TranscodeOptions) {
+    const t = await request<Task>('POST', '/api/tasks', { kind, sources, dest, onConflict: 'rename', transcode })
     // A fast task may already have pushed a later state over the socket; the
     // response (always "queued") must not overwrite it.
     if (!items.value.some((x) => x.id === t.id)) upsert(t)

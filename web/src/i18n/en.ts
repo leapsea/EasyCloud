@@ -469,7 +469,7 @@ export default {
     "backgroundHint": "Minimize to keep listening in the background, across pages.",
     "cast": "Cast",
     "errorAudio": "The browser cannot play this audio. Download it and use a local player.",
-    "errorCodec": "This browser cannot play this video; its codec or container is probably unsupported (e.g. HEVC, MKV). Download it to play locally.",
+    "errorCodec": "This browser cannot play this video; its codec or container is probably unsupported (e.g. HEVC, MKV). Download it to play locally, or convert it to MP4.",
     "errorNetwork": "The network failed while loading the video. Please try again.",
     "exitFullscreen": "Exit fullscreen",
     "expand": "Expand",
@@ -528,7 +528,12 @@ export default {
     "tapUnmute": "Tap to unmute",
     "unmute": "Unmute",
     "volume": "Volume",
-    "volumeIs": "Volume {n}%"
+    "volumeIs": "Volume {n}%",
+    "errorBusy": "The server is busy transcoding other videos. Try again shortly.",
+    "liveBadge": "Live transcoding",
+    "liveTip": "This browser does not support the video's codec or container, so the server converts it while it plays; no file is created. If it stutters, lower the quality or convert it to MP4 first.",
+    "quality": "Quality",
+    "convertTip": "Create a directly playable MP4 in the background, so later playback needs no transcoding"
   },
   "plugins": {
     "configSaved": "Settings saved; the plugin was reloaded",
@@ -656,7 +661,8 @@ export default {
       "extract": "Extraction finished",
       "move": "Move finished",
       "videofix": "Fixed video saved",
-      "compress": "Compression finished"
+      "compress": "Compression finished",
+      "transcode": "Conversion finished"
     },
     "failed": "Task failed: {message}",
     "kind": {
@@ -664,7 +670,8 @@ export default {
       "extract": "Extract",
       "move": "Move",
       "videofix": "Save fixed video",
-      "compress": "Compress"
+      "compress": "Compress",
+      "transcode": "Convert"
     }
   },
   "textViewer": {
@@ -960,5 +967,25 @@ export default {
     "items": "{n} items",
     "stats": "{n} files, {size} unpacked",
     "truncated": "Too many entries; showing the first 10,000"
+  },
+  "transcode": {
+    "menu": "Convert to MP4",
+    "title": "Convert to MP4",
+    "nVideos": "{n} videos selected, using the same settings",
+    "source": "Source: ",
+    "resolution": "Resolution",
+    "videoBitrate": "Video bitrate",
+    "fps": "Frame rate",
+    "audioBitrate": "Audio bitrate",
+    "same": "Same as source",
+    "sameAs": "Same as source ({v})",
+    "willRemux": "The video codec already works in browsers: only the container changes, which is lossless and fast.",
+    "willEncode": "The CPU re-encodes this to H.264 + AAC, which can take hours for long videos. Follow or cancel it in the transfer tasks.",
+    "willEither": "Videos with a compatible codec only change container (lossless, fast); the others are re-encoded to H.264 + AAC by the CPU, one at a time.",
+    "output": "Saved in the same folder as {name} (numbered if taken); the source stays unchanged.",
+    "outputMany": "Each MP4 is saved next to its source, numbered if the name is taken; sources stay unchanged.",
+    "start": "Convert",
+    "started": "Conversion started",
+    "startedD": "{n} task(s) added; follow them in the transfer tasks"
   }
 } as const

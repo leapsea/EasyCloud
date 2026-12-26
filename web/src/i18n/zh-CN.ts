@@ -469,7 +469,7 @@ export default {
     "backgroundHint": "最小化后可继续在后台播放，切换页面不会中断。",
     "cast": "投屏",
     "errorAudio": "浏览器无法播放此音频，可下载后用本地播放器打开。",
-    "errorCodec": "浏览器无法播放此视频，可能是编码或格式不受支持（如 HEVC、MKV）。可下载后用本地播放器打开。",
+    "errorCodec": "浏览器无法播放此视频，可能是编码或格式不受支持（如 HEVC、MKV）。可下载后用本地播放器打开，或转码为 MP4。",
     "errorNetwork": "加载视频时网络中断，请重试。",
     "exitFullscreen": "退出全屏",
     "expand": "展开",
@@ -528,7 +528,12 @@ export default {
     "tapUnmute": "点击取消静音",
     "unmute": "取消静音",
     "volume": "音量",
-    "volumeIs": "音量 {n}%"
+    "volumeIs": "音量 {n}%",
+    "errorBusy": "服务器正在转码其他视频，请稍后再试。",
+    "liveBadge": "实时转码",
+    "liveTip": "浏览器不支持该视频的编码或格式，服务器正在边转码边播放，不会生成文件。卡顿时可降低清晰度，或转码为 MP4 后再看。",
+    "quality": "清晰度",
+    "convertTip": "在后台生成一个可直接播放的 MP4，之后观看无需再转码"
   },
   "plugins": {
     "configSaved": "配置已保存，插件已重新加载",
@@ -656,7 +661,8 @@ export default {
       "extract": "解压完成",
       "move": "移动完成",
       "videofix": "修复后的视频已保存",
-      "compress": "压缩完成"
+      "compress": "压缩完成",
+      "transcode": "转码完成"
     },
     "failed": "任务失败：{message}",
     "kind": {
@@ -664,7 +670,8 @@ export default {
       "extract": "解压",
       "move": "移动",
       "videofix": "保存修复视频",
-      "compress": "压缩"
+      "compress": "压缩",
+      "transcode": "转码"
     }
   },
   "textViewer": {
@@ -960,5 +967,25 @@ export default {
     "items": "{n} 项",
     "stats": "共 {n} 个文件，解压后 {size}",
     "truncated": "条目过多，只显示前 10000 项"
+  },
+  "transcode": {
+    "menu": "转码为 MP4",
+    "title": "转码为 MP4",
+    "nVideos": "已选 {n} 个视频，使用相同的参数",
+    "source": "源片：",
+    "resolution": "分辨率",
+    "videoBitrate": "视频码率",
+    "fps": "帧率",
+    "audioBitrate": "音频码率",
+    "same": "与源片相同",
+    "sameAs": "与源片相同（{v}）",
+    "willRemux": "视频编码已兼容浏览器：只更换封装，画质无损，速度很快。",
+    "willEncode": "需要用 CPU 重新编码为 H.264 + AAC，长视频可能需要数小时。可在传输任务中查看进度或取消。",
+    "willEither": "编码已兼容的视频只更换封装（无损、很快），其余用 CPU 重新编码为 H.264 + AAC。视频逐个处理。",
+    "output": "保存在同一目录：{name}（重名时自动编号），源文件不变。",
+    "outputMany": "MP4 保存在各自源文件所在的目录，重名时自动编号，源文件不变。",
+    "start": "开始转码",
+    "started": "已开始转码",
+    "startedD": "{n} 个任务已加入，可在传输任务中查看进度"
   }
 } as const

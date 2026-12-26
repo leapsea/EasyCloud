@@ -47,6 +47,8 @@ var (
 // Source 描述一个播放会话的来源。
 type Source struct {
 	Key string // 同一客户端反复打开同一视频时复用会话
+	// Owner 非空时表示同一时刻只会播放一个视频的播放器：打开下一个就结束上一个，立即让出名额。
+	Owner string
 	// Open 重新打开原文件。每次请求都会调用 Allowed，授权撤销后地址立即失效。
 	Open    func(ctx context.Context) (*os.File, error)
 	Allowed func(ctx context.Context) bool
@@ -79,6 +81,7 @@ type session struct {
 	mu   sync.Mutex
 	used time.Time
 	job  *job
+	gone bool // 已移除，不能再启动转码
 }
 
 // New 创建服务。dir 只存放临时分片，启动时清空。
@@ -126,6 +129,20 @@ func (s *Service) Ready() error {
 	return nil
 }
 
+// Tools 是服务器上可用的转码程序。
+type Tools struct {
+	FFmpeg, FFprobe string
+	Tonemap         bool // 支持 HDR 转 SDR
+}
+
+// Tools 返回 ffmpeg 与 ffprobe；不可用时返回 ErrUnavailable。
+func (s *Service) Tools() (Tools, error) {
+	if err := s.Ready(); err != nil {
+		return Tools{}, err
+	}
+	return Tools{FFmpeg: s.ffmpeg, FFprobe: s.ffprobe, Tonemap: s.tonemap}, nil
+}
+
 // Master 返回主列表。base 是会话地址前缀，最终地址为 <base>/<会话 id>/<档位>/index.m3u8。
 func (s *Service) Master(ctx context.Context, base string, src Source) ([]byte, error) {
 	if err := s.Ready(); err != nil {
@@ -141,6 +158,9 @@ func (s *Service) Master(ctx context.Context, base string, src Source) ([]byte, 
 			return nil, err
 		}
 		ss = v.(*session)
+	}
+	if src.Owner != "" {
+		s.dropOthers(ss)
 	}
 	ss.touch()
 	return masterPlaylist(base+"/"+ss.id, ss.media), nil
@@ -359,7 +379,25 @@ func (s *Service) slot() bool {
 	}
 }
 
+// dropOthers 移除同一播放器之前打开的其他会话。
+func (s *Service) dropOthers(keep *session) {
+	var old []*session
+	s.mu.Lock()
+	for _, ss := range s.sessions {
+		if ss != keep && ss.src.Owner == keep.src.Owner {
+			old = append(old, ss)
+		}
+	}
+	s.mu.Unlock()
+	for _, ss := range old {
+		s.drop(ss)
+	}
+}
+
 func (s *Service) drop(ss *session) {
+	ss.mu.Lock()
+	ss.gone = true
+	ss.mu.Unlock()
 	s.mu.Lock()
 	delete(s.sessions, ss.id)
 	if s.byKey[ss.key] == ss {

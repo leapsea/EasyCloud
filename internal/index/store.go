@@ -8,6 +8,8 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"mime"
+	"path"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -56,6 +58,9 @@ func scanNode(s interface{ Scan(...any) error }) (Node, error) {
 	var mt int64
 	err := s.Scan(&n.Path, &n.Name, &n.IsDir, &n.Size, &mt, &n.Dev, &n.Inode, &n.Mime, &n.Width, &n.Height)
 	n.MTime = time.Unix(mt, 0).UTC()
+	if n.Mime == "" && !n.IsDir { // indexed before the type was known
+		n.Mime = mime.TypeByExtension(strings.ToLower(path.Ext(n.Name)))
+	}
 	return n, err
 }
 

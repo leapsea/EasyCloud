@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/easycloud/easycloud/internal/database"
+	"github.com/easycloud/easycloud/internal/media/transcode"
 	"github.com/easycloud/easycloud/internal/pathguard"
 	"github.com/easycloud/easycloud/internal/platform/errs"
 	"github.com/easycloud/easycloud/internal/storage/app"
@@ -28,15 +29,25 @@ const (
 	// TaskVideoFix saves a playback-fixed copy of a video next to it (see
 	// internal/media/playback); available once SetVideoFixer is called.
 	TaskVideoFix = "videofix"
+	// TaskTranscode converts a video into a browser-playable MP4 next to it
+	// (see internal/media/transcode); available once SetTranscoder is called.
+	TaskTranscode = "transcode"
 )
 
 // VideoFixer writes the fixed copy of a video and returns its path.
 type VideoFixer func(ctx context.Context, sub pathguard.Subject, path string) (string, error)
 
+// Transcoder validates and runs transcode tasks.
+type Transcoder interface {
+	Validate(ctx context.Context, sub pathguard.Subject, path string, o transcode.Options) error
+	Transcode(ctx context.Context, sub pathguard.Subject, path string, o transcode.Options) (string, error)
+}
+
 type TaskParams struct {
 	Sources    []string           `json:"sources"`
 	Dest       string             `json:"dest,omitempty"`
 	OnConflict app.ConflictPolicy `json:"onConflict,omitempty"`
+	Transcode  *transcode.Options `json:"transcode,omitempty"`
 }
 
 type Task struct {
@@ -67,16 +78,20 @@ type TaskManager struct {
 	notify  func(userID string, t Task)
 	log     *slog.Logger
 
-	videoFix VideoFixer
+	videoFix   VideoFixer
+	transcoder Transcoder
 
-	queue   chan string
+	queue chan string
+	// Transcodes can take hours: a queue and worker of their own keep copies
+	// and extractions from waiting behind them.
+	slow    chan string
 	mu      sync.Mutex
 	cancels map[string]context.CancelFunc
 }
 
 func NewTaskManager(db *database.DB, files *app.FileService, subject SubjectLookup, size SizeEstimator, notify func(string, Task), log *slog.Logger) *TaskManager {
 	return &TaskManager{db: db, files: files, subject: subject, size: size, notify: notify, log: log,
-		queue: make(chan string, 1024), cancels: map[string]context.CancelFunc{}}
+		queue: make(chan string, 1024), slow: make(chan string, 1024), cancels: map[string]context.CancelFunc{}}
 }
 
 const taskCols = "id, owner_id, kind, params, status, done_bytes, total_bytes, message, result, created_at, updated_at"
@@ -102,10 +117,13 @@ func (m *TaskManager) get(ctx context.Context, id string) (Task, error) {
 	return t, err
 }
 
-// Create validates and enqueues a task.
+// SetTranscoder enables the transcode task kind.
+func (m *TaskManager) SetTranscoder(t Transcoder) { m.transcoder = t }
+
 // SetVideoFixer enables the videofix task kind.
 func (m *TaskManager) SetVideoFixer(f VideoFixer) { m.videoFix = f }
 
+// Create validates and enqueues a task.
 func (m *TaskManager) Create(ctx context.Context, sub pathguard.Subject, kind string, p TaskParams) (Task, error) {
 	switch kind {
 	case TaskCopy, TaskMove:
@@ -142,6 +160,19 @@ func (m *TaskManager) Create(ctx context.Context, sub pathguard.Subject, kind st
 		if len(p.Sources) != 1 {
 			return Task{}, errs.ErrInvalidInput.WithDetail("videofix needs exactly one video")
 		}
+	case TaskTranscode:
+		if m.transcoder == nil {
+			return Task{}, errs.ErrInvalidInput.WithDetail("unknown task kind")
+		}
+		if len(p.Sources) != 1 {
+			return Task{}, errs.ErrInvalidInput.WithDetail("transcode needs exactly one video")
+		}
+		if p.Transcode == nil {
+			p.Transcode = &transcode.Options{}
+		}
+		if err := m.transcoder.Validate(ctx, sub, p.Sources[0], *p.Transcode); err != nil {
+			return Task{}, err
+		}
 	default:
 		return Task{}, errs.ErrInvalidInput.WithDetail("unknown task kind")
 	}
@@ -162,8 +193,12 @@ func (m *TaskManager) Create(ctx context.Context, sub pathguard.Subject, kind st
 		t.ID, t.OwnerID, t.Kind, string(params), t.Status, 0, 0, "", "", now.Unix(), now.Unix()); err != nil {
 		return Task{}, err
 	}
+	queue := m.queue
+	if kind == TaskTranscode {
+		queue = m.slow
+	}
 	select {
-	case m.queue <- t.ID:
+	case queue <- t.ID:
 	default:
 		return Task{}, errs.New(503, "TASK_QUEUE_FULL")
 	}
@@ -230,13 +265,14 @@ func (m *TaskManager) finish(ctx context.Context, t Task, status, msg string, re
 	m.update(ctx, t)
 }
 
-// Run recovers interrupted tasks, then processes the queue with two workers.
+// Run recovers interrupted tasks, then processes the queue with two workers, and
+// transcodes one at a time.
 func (m *TaskManager) Run(ctx context.Context) {
 	if _, err := m.db.W.ExecContext(ctx, "UPDATE easycloud_tasks SET status = 'failed', message = 'interrupted by a restart', updated_at = ? WHERE status IN ('queued','running')", time.Now().Unix()); err != nil {
 		m.log.Warn("task recovery", "err", err)
 	}
 	var wg sync.WaitGroup
-	for i := 0; i < 2; i++ {
+	for _, queue := range []chan string{m.queue, m.queue, m.slow} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -244,7 +280,7 @@ func (m *TaskManager) Run(ctx context.Context) {
 				select {
 				case <-ctx.Done():
 					return
-				case id := <-m.queue:
+				case id := <-queue:
 					m.execute(ctx, id)
 				}
 			}
@@ -277,6 +313,11 @@ func (m *TaskManager) execute(parent context.Context, id string) {
 	for _, s := range t.Params.Sources {
 		if p, err := pathguard.Parse(s); err == nil && m.size != nil {
 			t.TotalBytes += m.size(ctx, p)
+		}
+	}
+	if t.Kind == TaskTranscode { // progress is the share of the source done; the index may not know it yet
+		if e, err := m.files.Stat(ctx, sub, t.Params.Sources[0]); err == nil {
+			t.TotalBytes = e.Size
 		}
 	}
 	t.Status = "running"
@@ -318,6 +359,12 @@ func (m *TaskManager) execute(parent context.Context, id string) {
 	case TaskCompress:
 		var dest string
 		dest, err = m.files.Compress(pctx, sub, t.Params.Sources, t.Params.Dest)
+		if dest != "" {
+			result = []string{dest}
+		}
+	case TaskTranscode:
+		var dest string
+		dest, err = m.transcoder.Transcode(pctx, sub, t.Params.Sources[0], *t.Params.Transcode)
 		if dest != "" {
 			result = []string{dest}
 		}

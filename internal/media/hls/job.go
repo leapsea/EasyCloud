@@ -76,7 +76,10 @@ func (s *Service) start(ctx context.Context, ss *session, v Variant, n int) (*jo
 		return nil, err
 	}
 	ss.mu.Lock()
-	ss.job = j
+	gone := ss.gone
+	if !gone {
+		ss.job = j
+	}
 	ss.mu.Unlock()
 	go func() {
 		err := j.cmd.Wait()
@@ -89,6 +92,11 @@ func (s *Service) start(ctx context.Context, ss *session, v Variant, n int) (*jo
 		release() // 先归还名额再通知，切换档位时紧接着就要重新占用
 		close(j.done)
 	}()
+	if gone { // 启动期间会话已被移除
+		j.kill()
+		_ = os.RemoveAll(ss.dir)
+		return nil, errors.New("session was closed")
+	}
 	go j.watch()
 	s.log.Debug("hls transcode started", "variant", v.id, "segment", n)
 	return j, nil
@@ -99,6 +107,9 @@ func segIndex(name string) (int, bool) {
 	i, err := strconv.Atoi(num)
 	return i, ok && err == nil
 }
+
+// ToneMap 把 HDR 画面转换为普通（SDR BT.709）画面，需要 Tools.Tonemap 为真。
+const ToneMap = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv"
 
 // transcodeArgs 生成从第 n 片开始的转码参数。
 func transcodeArgs(m source, v Variant, n int, tonemap bool) []string {
@@ -114,13 +125,13 @@ func transcodeArgs(m source, v Variant, n int, tonemap bool) []string {
 	// 帧率固定且从 0 开始补齐，保证每片帧数一致；先丢帧再缩放可以省 CPU。
 	vf = append(vf, "fps="+fps+":start_time=0", fmt.Sprintf("scale=%d:%d", v.Width, v.Height), "setsar=1")
 	if m.hdr && tonemap {
-		vf = append(vf, "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv")
+		vf = append(vf, ToneMap)
 	}
 	// 画面比容器时长短时用最后一帧补足，列表里承诺的每一片都要存在。
 	vf = append(vf, "format=yuv420p", "tpad=stop_mode=clone:stop=-1")
 
 	args := []string{"-hide_banner", "-nostdin", "-v", "error"}
-	args = append(args, inputArgs()...)
+	args = append(args, InputArgs()...)
 	args = append(args,
 		"-ss", fmt.Sprintf("%.6f", at), "-i", "/dev/fd/3",
 		"-t", fmt.Sprintf("%.6f", max(0.1, m.duration-at)),

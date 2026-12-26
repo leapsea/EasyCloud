@@ -2,11 +2,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  Airplay, Cast, Copy, Download, FileVideo, Keyboard, LoaderCircle, Maximize, Maximize2, Minimize, Minus, PictureInPicture2,
+  Airplay, Cast, Copy, Download, FileVideo, Keyboard, LoaderCircle, FileCog, Maximize, Maximize2, Minimize, Minus, PictureInPicture2,
   Check, ListVideo, Pause, Play, Repeat, RotateCcw, Save, SkipBack, SkipForward, Square, TriangleAlert, Volume1, Volume2, VolumeX, X,
 } from 'lucide-vue-next'
 import type { FileEntry } from '@/api/files'
 import { mediaSource } from './mediaSource'
+import { attachLive, type LiveLevel, type LivePlayer } from './liveHls'
+import { decodable, openTranscode } from './transcode'
 import { refDebounced } from '@vueuse/core'
 import { useModalLayer } from '@/components/modalStack'
 import { usePlayer } from '@/stores/player'
@@ -36,19 +38,56 @@ let probeSeq = 0
 async function choose(path: string) {
   const seq = ++probeSeq
   probing.value = true; src.value = ''; fixes.value = []
-  let fixed = false
-  try {
-    const pb = mediaSource.value.playback
-    if (pb) {
-      const r = await pb(path)
-      fixed = r.fixed
-      if (seq === probeSeq) fixes.value = r.reasons
-    }
-  } catch { /* analysis unavailable: play the original */ }
+  stopLive(); canLive.value = false
+  const { playback, live: transcoder } = mediaSource.value
+  // Either analysis may be unavailable (no ffmpeg, a public share): play the original then.
+  const [fix, info] = await Promise.all([playback?.(path).catch(() => null), transcoder?.info(path).catch(() => null)])
   if (seq !== probeSeq) return
+  canLive.value = !!info
+  if (info && !decodable(info.source)) { probing.value = false; live.value = true; return }
+  const fixed = !!fix?.fixed
+  fixes.value = fix?.reasons ?? []
   src.value = fixed && mediaSource.value.streamUrl ? mediaSource.value.streamUrl(path) : mediaSource.value.url(path, true)
   probing.value = false
 }
+
+// ---------- live transcoding ----------
+// Codecs this browser cannot decode (HEVC, DTS, ...) and containers it rejects
+// (many MKV) play through the server's transcoder instead; no file is written.
+const canLive = ref(false) // the server can transcode this video
+const live = ref(false)
+const levels = ref<LiveLevel[]>([])
+const quality = ref(0) // current level id (640, 1080, 1440)
+const preferred = ref(0) // the user's last choice, remembered per browser
+let livePlayer: LivePlayer | undefined
+let liveSeq = 0
+function stopLive() {
+  liveSeq++
+  livePlayer?.destroy()
+  livePlayer = undefined
+  live.value = false; levels.value = []
+}
+async function startLive(v: HTMLVideoElement, path: string) {
+  const seq = ++liveSeq
+  try {
+    const p = await attachLive(v, mediaSource.value.live!.url(path), {
+      start: positions()[mediaSource.value.key + path] ?? 0, prefer: preferred.value,
+      onLevels: (l, at) => { if (seq === liveSeq) { levels.value = l; quality.value = at } },
+      onError: (e) => { if (seq === liveSeq) { error.value = e; waiting.value = false } },
+    })
+    if (seq === liveSeq) livePlayer = p
+    else p.destroy()
+  } catch { if (seq === liveSeq) { error.value = 'network'; waiting.value = false } } // the player chunk did not load
+}
+const levelName = (id: number) => (id === 1440 ? '2K' : `${id}p`)
+function setQuality(id: number) {
+  quality.value = id; preferred.value = id
+  livePlayer?.setLevel(id)
+  savePrefs()
+  flash(levelName(id))
+}
+function convert() { if (props.entry) openTranscode([props.entry]) }
+
 const fixTip = computed(() => fixes.value.map((r) => t(`player.fix.${r}`)).join(' '))
 
 // Save the fixed version next to the original as "<name>-fix.<ext>" (a server
@@ -123,7 +162,8 @@ const buffered = ref(0)
 const volume = ref(1)
 const muted = ref(false)
 const rate = ref(1)
-const error = ref<'codec' | 'network' | ''>('')
+const error = ref<'codec' | 'network' | 'busy' | ''>('')
+const errorText = computed(() => t({ codec: 'player.errorCodec', network: 'player.errorNetwork', busy: 'player.errorBusy' }[error.value || 'codec']))
 
 // Volume, mute and speed are remembered per browser.
 const PREF_KEY = 'ec.player'
@@ -133,10 +173,11 @@ function loadPrefs() {
     if (typeof p.volume === 'number') volume.value = Math.min(1, Math.max(0, p.volume))
     if (typeof p.muted === 'boolean') muted.value = p.muted
     if (typeof p.rate === 'number' && RATES.includes(p.rate)) rate.value = p.rate
+    if (typeof p.quality === 'number') preferred.value = p.quality
   } catch { /* defaults */ }
 }
 function savePrefs() {
-  try { localStorage.setItem(PREF_KEY, JSON.stringify({ volume: volume.value, muted: muted.value, rate: rate.value })) } catch { /* private mode */ }
+  try { localStorage.setItem(PREF_KEY, JSON.stringify({ volume: volume.value, muted: muted.value, rate: rate.value, quality: preferred.value })) } catch { /* private mode */ }
 }
 
 // Where each video was left off (most recent 100), to resume on reopen.
@@ -220,6 +261,13 @@ function onError() {
     return
   }
   const code = video.value?.error?.code
+  if (live.value && livePlayer && !livePlayer.native) return // hls.js recovers by itself or reports a final error
+  if (!live.value && canLive.value && code !== MediaError.MEDIA_ERR_NETWORK) {
+    savePosition()
+    src.value = ''; waiting.value = true
+    live.value = true // a fresh <video> (see its key) is attached to the transcoder
+    return
+  }
   error.value = code === MediaError.MEDIA_ERR_NETWORK ? 'network' : 'codec'
   waiting.value = false
 }
@@ -339,7 +387,7 @@ function cast() {
 // ---------- auto-hiding chrome ----------
 const hovering = ref(false)
 const idle = ref(false)
-const menu = ref<'' | 'speed' | 'keys' | 'list'>('')
+const menu = ref<'' | 'quality' | 'speed' | 'keys' | 'list'>('')
 const dragging = ref(false)
 // Keyboard use also reveals the bars (e.g. to see where a seek landed), but only
 // until the next idle timeout, so a pointer outside the player still means clean.
@@ -449,11 +497,15 @@ const frameStyle = computed(() => ({
 }))
 
 // ---------- lifecycle ----------
-watch(video, (v) => { if (v) watchCast(v as CastVideo) })
+watch(video, (v) => {
+  if (!v) return
+  if (live.value && props.entry) startLive(v, props.entry.path)
+  else watchCast(v as CastVideo) // a transcoded stream cannot be handed to a cast device
+})
 watch(() => props.entry?.path, (p, old) => {
   if (old) savePosition(old)
   seeker.reset()
-  if (!p) return
+  if (!p) { probeSeq++; stopLive(); return }
   error.value = ''; waiting.value = true; ended.value = false; paused.value = true
   current.value = 0; duration.value = 0; buffered.value = 0; menu.value = ''; osd.value = ''
   hovering.value = true; poke()
@@ -468,6 +520,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   savePosition()
+  stopLive()
   document.removeEventListener('fullscreenchange', onFsChange)
   document.removeEventListener('keydown', onDocKey)
   clearTimeout(idleTimer); clearTimeout(osdTimer)
@@ -502,7 +555,7 @@ const icon = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-
             @pointermove="onPointerMove" @pointerdown="onPointerDown" @pointerleave="onPointerLeave" @keydown="onKey"
           >
             <video
-              v-if="entry && src" ref="video" :key="entry.path" :src="src" :loop="player.loopOne" playsinline preload="metadata"
+              v-if="entry && (src || live)" ref="video" :key="entry.path + (live ? '#live' : '')" :src="live ? undefined : src" :loop="player.loopOne" playsinline preload="metadata"
               class="absolute inset-0 h-full w-full object-contain"
               @click="onStageClick" @dblclick="onDblClick"
               @loadedmetadata="onLoaded" @durationchange="duration = video?.duration || 0" @timeupdate="onTime" @progress="onProgress"
@@ -524,8 +577,11 @@ const icon = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-
             <div class="pointer-events-none absolute inset-0 grid place-items-center [&>*]:col-start-1 [&>*]:row-start-1">
               <div v-if="error" class="pointer-events-auto flex max-w-sm flex-col items-center gap-3 px-6 text-center">
                 <TriangleAlert class="h-10 w-10 text-amber-400" :stroke-width="1.5" />
-                <p class="text-sm leading-6 text-white/90">{{ error === 'network' ? $t('player.errorNetwork') : $t('player.errorCodec') }}</p>
-                <button class="btn btn-sm" @click="entry && emit('download', entry)"><Download class="h-4 w-4" />{{ $t('common.download') }}</button>
+                <p class="text-sm leading-6 text-white/90">{{ errorText }}</p>
+                <div class="flex gap-2">
+                  <button class="btn btn-sm" @click="entry && emit('download', entry)"><Download class="h-4 w-4" />{{ $t('common.download') }}</button>
+                  <button v-if="canLive" class="btn btn-sm" @click="convert"><FileCog class="h-4 w-4" />{{ $t('transcode.menu') }}</button>
+                </div>
               </div>
               <div v-else-if="probing || (waiting && buffering && !paused)" class="flex flex-col items-center gap-3">
                 <LoaderCircle class="h-11 w-11 animate-spin text-white/80" :stroke-width="1.5" />
@@ -564,6 +620,13 @@ const icon = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-
                 class="mt-1.5 flex h-6 shrink-0 items-center gap-1 rounded-full bg-white/15 px-2.5 text-[11px] text-white/90 transition-colors hover:bg-white/25 disabled:cursor-default disabled:opacity-50"
                 :disabled="!!(entry && saveState[entry.path])" :title="$t('player.saveFixedTip', { name: fixedName })" @click="saveFixed"
               ><Check v-if="entry && saveState[entry.path] === 'saved'" class="h-3.5 w-3.5" /><Save v-else class="h-3.5 w-3.5" />{{ saveLabel }}</button>
+              <template v-if="live && !mini">
+                <span class="mt-2 shrink-0 cursor-help rounded-full bg-white/15 px-2 py-0.5 text-[11px] leading-4 text-white/85" :title="$t('player.liveTip')" tabindex="0" :aria-label="$t('player.liveTip')">{{ $t('player.liveBadge') }}</span>
+                <button
+                  class="mt-1.5 flex h-6 shrink-0 items-center gap-1 rounded-full bg-white/15 px-2.5 text-[11px] text-white/90 transition-colors hover:bg-white/25"
+                  :title="$t('player.convertTip')" @click="convert"
+                ><FileCog class="h-3.5 w-3.5" />{{ $t('transcode.menu') }}</button>
+              </template>
               <span class="flex-1" />
               <template v-if="!mini">
                 <button :class="icon" :title="$t('common.download')" :aria-label="$t('common.download')" @click="entry && emit('download', entry)"><Download class="h-[18px] w-[18px]" /></button>
@@ -626,6 +689,20 @@ const icon = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-
                 <div class="ml-auto flex items-center gap-1">
                   <!-- Speed, loop and shortcuts sit directly on the bar; their lists open upwards. -->
                   <template v-if="!mini">
+                  <div v-if="live && levels.length" class="relative">
+                    <button
+                      class="flex h-9 min-w-12 items-center justify-center rounded-md px-2 text-[13px] font-medium tabular-nums text-white/90 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                      :class="menu === 'quality' && 'bg-white/15'"
+                      :title="$t('player.quality')" :aria-label="$t('player.quality')" :aria-expanded="menu === 'quality'" @click.stop="menu = menu === 'quality' ? '' : 'quality'"
+                    >{{ levelName(quality) }}</button>
+                    <div v-if="menu === 'quality'" class="absolute bottom-11 z-10 overflow-hidden rounded-xl bg-neutral-900/90 py-1.5 text-[13px] shadow-xl ring-1 ring-white/10 backdrop-blur-md left-1/2 w-28 -translate-x-1/2" role="menu" @click.stop>
+                      <button
+                        v-for="l in [...levels].reverse()" :key="l.id" role="menuitemradio" :aria-checked="l.id === quality"
+                        class="flex w-full items-center justify-center px-3 py-1.5 tabular-nums hover:bg-white/10" :class="l.id === quality && 'font-semibold text-brand-300'"
+                        @click="setQuality(l.id); menu = ''"
+                      >{{ levelName(l.id) }}</button>
+                    </div>
+                  </div>
                   <div class="relative">
                     <button
                       class="flex h-9 min-w-12 items-center justify-center rounded-md px-2 text-[13px] font-medium tabular-nums text-white/90 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
@@ -655,7 +732,7 @@ const icon = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-
                     </div>
                   </div>
                   </template>
-                  <button v-if="castAvailable && !mini" :class="icon" :title="$t('player.cast')" :aria-label="$t('player.cast')" @click="cast">
+                  <button v-if="castAvailable && !mini && !live" :class="icon" :title="$t('player.cast')" :aria-label="$t('player.cast')" @click="cast">
                     <Airplay v-if="castKind === 'airplay'" class="h-5 w-5" /><Cast v-else class="h-5 w-5" />
                   </button>
                   <div v-if="!mini" class="relative hidden sm:block">

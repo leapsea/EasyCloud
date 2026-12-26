@@ -9,6 +9,7 @@ import { realtime } from '@/api/realtime'
 import Toasts from '@/components/Toasts.vue'
 import GlobalAudio from '@/components/GlobalAudio.vue'
 import GlobalVideo from '@/components/GlobalVideo.vue'
+import TranscodeDialog from '@/features/files/TranscodeDialog.vue'
 import UploadPanel from '@/features/upload/UploadPanel.vue'
 import QuotaBar from '@/components/QuotaBar.vue'
 
@@ -130,4 +131,5 @@ const adminNav = [
   <Toasts />
   <GlobalAudio v-if="!bare" />
   <GlobalVideo v-if="!bare" />
+  <TranscodeDialog v-if="!bare" />
 </template>

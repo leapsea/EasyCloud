@@ -12,6 +12,7 @@
     "@tanstack/vue-virtual": "^3.13.48",
     "@vueuse/core": "^15.0.0",
     "echarts": "^6.1.0",
+    "hls.js": "^1.7.5",
     "lucide-vue-next": "^1.0.0",
     "pinia": "^4.1.0",
     "qrcode": "^1.5.4",

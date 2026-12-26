@@ -5,9 +5,10 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useMediaQuery } from '@vueuse/core'
-import { ChevronRight, Download, ExternalLink, FolderOpen, Info, LayoutGrid, List, ListPlus, LoaderCircle, Puzzle } from 'lucide-vue-next'
+import { ChevronRight, Download, ExternalLink, FileVideo, FolderOpen, Info, LayoutGrid, List, ListPlus, LoaderCircle, Puzzle } from 'lucide-vue-next'
 import { useAuth } from '@/stores/auth'
 import { ContextMenuContent, ContextMenuItem, ContextMenuPortal, ContextMenuRoot, ContextMenuSeparator, ContextMenuTrigger } from 'reka-ui'
+import { openTranscode } from '@/features/files/transcode'
 import PageHeader from '@/components/PageHeader.vue'
 import FileIcon from '@/components/FileIcon.vue'
 import { filesApi, type FileEntry } from '@/api/files'
@@ -262,6 +263,7 @@ const thumbUrl = (e: FileEntry) => `/api/files/thumb?size=128&path=${encodeURICo
               <ContextMenuItem :class="menuItem" @select="open(ctxEntry)"><ExternalLink class="h-3.5 w-3.5" />{{ $t('files.ctx.open') }}</ContextMenuItem>
               <ContextMenuItem v-if="mediaKind(ctxEntry.mime)" :class="menuItem" @select="addToPlaylist(ctxEntry)"><ListPlus class="h-3.5 w-3.5" />{{ $t('player.addToPlaylist') }}</ContextMenuItem>
               <ContextMenuItem :class="menuItem" @select="download(ctxEntry)"><Download class="h-3.5 w-3.5" />{{ $t('common.download') }}</ContextMenuItem>
+              <ContextMenuItem v-if="mediaKind(ctxEntry.mime) === 'video'" :class="menuItem" @select="openTranscode([ctxEntry])"><FileVideo class="h-3.5 w-3.5" />{{ $t('transcode.menu') }}</ContextMenuItem>
               <ContextMenuItem :class="menuItem" @select="openLocation(ctxEntry)"><FolderOpen class="h-3.5 w-3.5" />{{ $t('details.openLocation') }}</ContextMenuItem>
               <ContextMenuSeparator class="my-1 h-px bg-[var(--border)]" />
               <ContextMenuItem :class="menuItem" @select="detailsPath = ctxEntry.path"><Info class="h-3.5 w-3.5" />{{ $t('files.ctx.details') }}</ContextMenuItem>
