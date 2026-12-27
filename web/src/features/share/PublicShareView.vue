@@ -71,7 +71,7 @@ const crumbs = computed(() => {
 const table = useTable<FileEntry>('share-files', [
   { key: 'name', label: 'files.col.name', value: (e) => e.name },
   { key: 'size', label: 'files.col.size', width: 88, value: (e) => e.size },
-  { key: 'actions', width: 176, fixed: true },
+  { key: 'actions', width: 176, narrow: 144, fixed: true },
 ], { sort: { key: 'name', asc: true }, group: (e) => (e.isDir ? 0 : 1), flexMin: 76 })
 const rows = computed(() => table.sorted(entries.value))
 const gallery = computed(() => entries.value.filter((e) => e.thumb).length >= Math.max(1, entries.value.length / 2))
@@ -192,7 +192,7 @@ onMounted(loadMeta)
                   </td>
                   <td class="muted truncate px-2 text-center text-xs tabular-nums">{{ e.isDir ? '—' : formatSize(e.size) }}</td>
                   <td class="px-3"><div class="flex justify-end gap-1.5">
-                    <button v-if="!e.isDir && kindOf(e.name, e.mime)" class="btn btn-sm" @click="openFile(e)"><Eye class="h-3.5 w-3.5" />{{ $t('publicShare.preview') }}</button>
+                    <button v-if="!e.isDir && kindOf(e.name, e.mime)" class="btn btn-sm" :title="$t('publicShare.preview')" :aria-label="$t('publicShare.preview')" @click="openFile(e)"><Eye class="h-3.5 w-3.5" /><span class="hidden sm:inline">{{ $t('publicShare.preview') }}</span></button>
                     <a v-if="!e.isDir" class="btn btn-sm" :href="shareApi.downloadUrl(id, e.path, token)">{{ $t('common.download') }}</a>
                   </div></td>
                 </tr>

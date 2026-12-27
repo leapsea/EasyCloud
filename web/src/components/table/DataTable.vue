@@ -14,7 +14,7 @@ function ariaSort(c: Column<any>) {
 <template>
   <table class="w-full table-fixed text-sm" :style="{ minWidth: `${table.minWidth.value}px` }">
     <colgroup>
-      <col v-for="c in table.visible.value" :key="c.key" :style="c.width === undefined ? undefined : { width: `${table.widths.value[c.key]}px` }" />
+      <col v-for="c in table.visible.value" :key="c.key" :style="c.width === undefined ? undefined : { width: `${table.widthOf(c)}px` }" />
     </colgroup>
     <!-- 底边用内阴影：合并边框的表格里，吸顶表头的 border 会随内容滚走 -->
     <thead class="col-header muted sticky top-0 z-[2] select-none bg-[var(--surface-muted)] text-xs">

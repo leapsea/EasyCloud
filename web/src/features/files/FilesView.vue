@@ -58,7 +58,7 @@ const table = useTable<FileEntry>('files', [
 ], { sort: { key: 'name', asc: true }, group: (e) => (e.isDir ? 0 : 1), storageKey: 'ec.cols' })
 const wide = useMediaQuery('(min-width: 640px)')
 const gridCols = computed(() => ['2rem', ...table.visible.value.map((c) =>
-  c.width === undefined ? `minmax(${wide.value ? '8rem' : '0'},1fr)` : `${table.widths.value[c.key]}px`)].join(' '))
+  c.width === undefined ? `minmax(${wide.value ? '8rem' : '0'},1fr)` : `${table.widthOf(c)}px`)].join(' '))
 watch(viewMode, (m) => { try { localStorage.setItem('ec.view', m) } catch { /* private mode */ } })
 
 const dir = computed(() => (typeof route.query.path === 'string' && route.query.path) || '/')

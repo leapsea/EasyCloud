@@ -33,7 +33,7 @@ const table = useTable<User>('users', [
   { key: 'groups', label: 'users.col.groups', width: 176, value: (u) => u.groupIds.map(groupName).join('、') || null },
   { key: 'usage', label: 'quota.personal', width: 160, value: (u) => usage.value[u.id] },
   { key: 'created', label: 'users.col.created', width: 160, value: (u) => timeValue(u.createdAt), from: 'md' },
-  { key: 'actions', width: 192, fixed: true },
+  { key: 'actions', width: 192, narrow: 128, fixed: true },
 ], { sort: { key: 'user', asc: true } })
 const filtered = computed(() => {
   const s = q.value.trim().toLowerCase()

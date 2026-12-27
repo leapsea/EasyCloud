@@ -16,6 +16,8 @@ export interface Column<T> {
   /** 默认列宽（px，含单元格内边距）；省略即弹性列 */
   width?: number
   max?: number
+  /** 640px 以下的宽度，仅用于 fixed 列（如按钮收成图标后） */
+  narrow?: number
   /** 排序取值；空值始终排在最后 */
   value?: (row: T) => SortValue
   /** 由服务端排序的列：没有 value，但表头可点 */
@@ -94,8 +96,9 @@ export function useTable<T>(id: string, columns: Column<T>[], opts: Options<T> =
 
   const sm = useMediaQuery('(min-width: 640px)')
   const md = useMediaQuery('(min-width: 768px)')
+  const widthOf = (c: Column<T>): number | undefined => (!sm.value && c.fixed && c.narrow ? c.narrow : widths.value[c.key])
   const visible = computed(() => columns.filter((c) => !c.from || (c.from === 'sm' ? sm.value : md.value)))
-  const minWidth = computed(() => visible.value.reduce((a, c) => a + (widths.value[c.key] ?? flexMin), 0))
+  const minWidth = computed(() => visible.value.reduce((a, c) => a + (widthOf(c) ?? flexMin), 0))
 
   // ---- 排序 ----
   const given = opts.sort
@@ -124,7 +127,7 @@ export function useTable<T>(id: string, columns: Column<T>[], opts: Options<T> =
       .map((x) => x.row)
   }
 
-  return { columns, visible, widths, minWidth, handle, startResize, resetWidth, sort, sortable, setSort, sorted }
+  return { visible, widthOf, minWidth, handle, startResize, resetWidth, sort, sortable, setSort, sorted }
 }
 
 export type Table<T = any> = ReturnType<typeof useTable<T>>
