@@ -11,6 +11,8 @@ import { useToast } from '@/stores/toast'
 import { useAuth } from '@/stores/auth'
 import Modal from '@/components/Modal.vue'
 import { formatSize, formatTime } from '@/components/format'
+import DataTable from '@/components/table/DataTable.vue'
+import { timeValue, useTable } from '@/components/table/useTable'
 const { t } = useI18n()
 
 const toast = useToast()
@@ -25,9 +27,17 @@ const usage = ref<Record<string, number>>({})
 const q = ref('')
 
 const groupName = (id: string) => groups.value.find((g) => g.id === id)?.name ?? id
+const table = useTable<User>('users', [
+  { key: 'user', label: 'users.col.user', value: (u) => u.displayName || u.username },
+  { key: 'role', label: 'users.col.role', width: 136, value: (u) => u.role },
+  { key: 'groups', label: 'users.col.groups', width: 176, value: (u) => u.groupIds.map(groupName).join('、') || null },
+  { key: 'usage', label: 'quota.personal', width: 160, value: (u) => usage.value[u.id] },
+  { key: 'created', label: 'users.col.created', width: 160, value: (u) => timeValue(u.createdAt), from: 'md' },
+  { key: 'actions', width: 192, fixed: true },
+], { sort: { key: 'user', asc: true } })
 const filtered = computed(() => {
   const s = q.value.trim().toLowerCase()
-  return users.value.filter((u) => !s || u.username.includes(s) || u.displayName.toLowerCase().includes(s))
+  return table.sorted(users.value.filter((u) => !s || u.username.includes(s) || u.displayName.toLowerCase().includes(s)))
 })
 
 async function load() {
@@ -113,35 +123,30 @@ function genPassword() {
       </template>
     </PageHeader>
     <div class="card min-h-0 flex-1 overflow-auto">
-      <table class="w-full text-sm">
-        <thead class="muted sticky top-0 whitespace-nowrap bg-[var(--surface)] text-left text-xs">
-          <tr class="border-b border-[var(--border)]">
-            <th class="px-4 py-2">{{ $t('users.col.user') }}</th><th class="px-2">{{ $t('users.col.role') }}</th><th class="px-2">{{ $t('users.col.groups') }}</th><th class="px-2">{{ $t('quota.personal') }}</th><th class="hidden px-2 md:table-cell">{{ $t('users.col.created') }}</th><th />
-          </tr>
-        </thead>
+      <DataTable :table="table">
         <tbody>
           <tr v-for="u in filtered" :key="u.id" class="border-b border-[var(--border)] last:border-0 hover:bg-[var(--surface-muted)]" :class="{ 'opacity-50': u.disabled }">
             <td class="px-4 py-2.5">
-              <p class="font-medium">{{ u.displayName }} <span v-if="u.id === auth.user?.id" class="muted text-xs">{{ $t('users.you') }}</span></p>
-              <p class="muted text-xs">{{ u.username }}{{ u.disabled ? ' · ' + $t('users.disabled') : '' }}</p>
+              <p class="truncate font-medium">{{ u.displayName }} <span v-if="u.id === auth.user?.id" class="muted text-xs">{{ $t('users.you') }}</span></p>
+              <p class="muted truncate text-xs">{{ u.username }}{{ u.disabled ? ' · ' + $t('users.disabled') : '' }}</p>
             </td>
-            <td class="px-2"><span class="badge" :class="u.role === 'admin' ? 'badge-brand' : ''">{{ u.role === 'admin' ? $t('users.role.admin') : $t('users.role.user') }}</span><span v-if="u.twoFactor" class="badge badge-success ml-1" :title="$t('users.twoFactorOn')">2FA</span></td>
-            <td class="px-2 text-xs">{{ u.groupIds.map(groupName).join('、') || '—' }}</td>
-            <td class="px-2 text-xs tabular-nums">
+            <td class="px-2 text-center"><span class="badge" :class="u.role === 'admin' ? 'badge-brand' : ''">{{ u.role === 'admin' ? $t('users.role.admin') : $t('users.role.user') }}</span><span v-if="u.twoFactor" class="badge badge-success ml-1" :title="$t('users.twoFactorOn')">2FA</span></td>
+            <td class="truncate px-2 text-center text-xs" :title="u.groupIds.map(groupName).join('、')">{{ u.groupIds.map(groupName).join('、') || '—' }}</td>
+            <td class="truncate px-2 text-center text-xs tabular-nums">
               {{ usage[u.id] !== undefined ? formatSize(usage[u.id]) : '…' }}
               <template v-if="u.quotaBytes"> / {{ formatSize(u.quotaBytes) }}</template>
-              <div v-if="u.quotaBytes" class="mt-1 h-1 w-24 overflow-hidden rounded bg-[var(--border)]">
+              <div v-if="u.quotaBytes" class="mx-auto mt-1 h-1 w-24 max-w-full overflow-hidden rounded bg-[var(--border)]">
                 <div class="h-full" :class="(usage[u.id] ?? 0) > u.quotaBytes * 0.9 ? 'bg-red-500' : 'bg-brand-500'" :style="{ width: Math.min(100, ((usage[u.id] ?? 0) / u.quotaBytes) * 100) + '%' }" />
               </div>
             </td>
-            <td class="muted hidden px-2 text-xs md:table-cell">{{ formatTime(u.createdAt) }}</td>
+            <td class="muted hidden truncate px-2 text-center text-xs tabular-nums md:table-cell">{{ formatTime(u.createdAt) }}</td>
             <td class="whitespace-nowrap px-4"><div class="flex items-center justify-end gap-1.5">
               <button class="btn btn-sm" :title="$t('users.access.button')" @click="accessUser = u"><FolderTree class="h-3.5 w-3.5" /><span class="hidden sm:inline">{{ $t('users.access.button') }}</span></button>
               <button class="btn btn-sm" @click="startEdit(u)">{{ $t('common.edit') }}</button>
             </div></td>
           </tr>
         </tbody>
-      </table>
+      </DataTable>
     </div>
 
     <Modal v-model:open="accessOpen" :title="$t('users.access.title', { name: accessUser?.displayName || accessUser?.username || '' })" wide>

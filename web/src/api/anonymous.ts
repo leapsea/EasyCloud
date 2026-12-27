@@ -13,5 +13,7 @@ export const anonymousUrl = () => location.origin + ANONYMOUS_PAGE
 
 export const anonymousApi = {
   get: () => request<AnonymousStatus>('GET', '/api/admin/anonymous'),
+  /** 确保存储目录存在并返回其路径，供跳转到文件管理前调用。 */
+  openFolder: () => request<{ path: string }>('POST', '/api/admin/anonymous/folder'),
   set: (c: AnonymousConfig) => request<AnonymousStatus>('PUT', '/api/admin/anonymous', c),
 }

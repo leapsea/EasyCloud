@@ -83,7 +83,14 @@ type Query struct {
 	Path   string // prefix
 	Before int64  // id cursor (exclusive); 0 = newest
 	Limit  int
+	Sort   string // 列名，见 sortColumns；空或未知则按时间
+	Asc    bool
+	Offset int // 非默认排序的翻页方式；默认的时间倒序用 Before 游标
 }
+
+// sortColumns 是允许排序的列白名单：列名会拼进 SQL，不能直接采用请求参数。
+// 时间用自增主键代替，顺序一致且无需额外排序。
+var sortColumns = map[string]string{"time": "id", "user": "username", "action": "action", "path": "path", "detail": "detail", "ip": "ip"}
 
 func (r *Recorder) List(ctx context.Context, q Query) ([]Entry, error) {
 	if q.Limit <= 0 || q.Limit > 500 {
@@ -108,8 +115,20 @@ func (r *Recorder) List(ctx context.Context, q Query) ([]Entry, error) {
 	if len(where) > 0 {
 		sqlq += " WHERE " + strings.Join(where, " AND ")
 	}
-	sqlq += " ORDER BY id DESC LIMIT ?"
-	args = append(args, q.Limit)
+	col, ok := sortColumns[q.Sort]
+	if !ok {
+		col = "id"
+	}
+	dir := "DESC"
+	if q.Asc {
+		dir = "ASC"
+	}
+	sqlq += " ORDER BY " + col + " " + dir
+	if col != "id" {
+		sqlq += ", id DESC" // 同值时顺序固定，翻页不重不漏
+	}
+	sqlq += " LIMIT ? OFFSET ?"
+	args = append(args, q.Limit, max(q.Offset, 0))
 	rows, err := r.db.R.QueryContext(ctx, sqlq, args...)
 	if err != nil {
 		return nil, err

@@ -107,7 +107,8 @@ async function remove() {
 
     <div v-if="tab === 'installed'" class="grid min-h-0 flex-1 content-start gap-3 overflow-auto md:grid-cols-2">
       <p v-if="!items.length" class="card muted p-10 text-center text-sm md:col-span-2">{{ $t('plugins.none') }}</p>
-      <div v-for="p in items" :id="`plugin-${p.manifest.id}`" :key="p.manifest.id" class="card flex flex-col p-4" :class="highlight === p.manifest.id ? 'ring-2 ring-brand-500' : ''">
+      <!-- 只有一个插件时跨两列居中，避免右半边空白 -->
+      <div v-for="p in items" :id="`plugin-${p.manifest.id}`" :key="p.manifest.id" class="card flex flex-col p-4 md:only:col-span-2 md:only:mx-auto md:only:w-full md:only:max-w-3xl" :class="highlight === p.manifest.id ? 'ring-2 ring-brand-500' : ''">
         <div class="flex items-start gap-2">
           <div class="min-w-0 flex-1">
             <p class="font-medium">{{ p.manifest.name }} <span class="muted text-xs">v{{ p.manifest.version }}</span></p>

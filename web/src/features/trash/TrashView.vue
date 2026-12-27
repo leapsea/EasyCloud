@@ -2,11 +2,13 @@
 import PageHeader from '@/components/PageHeader.vue'
 import { useI18n } from 'vue-i18n'
 import FileIcon from '@/components/FileIcon.vue'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { trashApi, type TrashItem } from '@/api/files'
 import { useToast } from '@/stores/toast'
 import Modal from '@/components/Modal.vue'
 import { formatSize, formatTime } from '@/components/format'
+import DataTable from '@/components/table/DataTable.vue'
+import { timeValue, useTable } from '@/components/table/useTable'
 const { t } = useI18n()
 
 const toast = useToast()
@@ -40,6 +42,14 @@ async function empty() {
 }
 function daysLeft(i: TrashItem) { return Math.max(0, Math.ceil((+new Date(i.expireAt) - Date.now()) / 86_400_000)) }
 const name = (p: string) => p.split('/').pop() || p
+const table = useTable<TrashItem>('trash', [
+  { key: 'name', label: 'files.col.name', value: (i) => name(i.originPath) },
+  { key: 'size', label: 'files.col.size', width: 104, value: (i) => (i.isDir ? null : i.size), from: 'sm' },
+  { key: 'deleted', label: 'trash.col.deleted', width: 168, value: (i) => timeValue(i.deletedAt), from: 'md' },
+  { key: 'remaining', label: 'trash.col.remaining', width: 112, value: (i) => timeValue(i.expireAt), from: 'md' },
+  { key: 'actions', width: 248, fixed: true },
+], { sort: { key: 'deleted', asc: false } })
+const rows = computed(() => table.sorted(items.value))
 </script>
 
 <template>
@@ -49,18 +59,30 @@ const name = (p: string) => p.split('/').pop() || p
     </PageHeader>
     <div class="card min-h-0 flex-1 overflow-auto">
       <p v-if="!loading && !items.length" class="muted p-10 text-center text-sm">{{ $t('trash.isEmpty') }}</p>
-      <TransitionGroup name="list" tag="ul">
-        <li v-for="i in items" :key="i.id" class="flex items-center gap-3 border-b border-[var(--border)] px-4 py-3 text-sm last:border-0">
-          <FileIcon :entry="{ isDir: i.isDir, name: i.originPath }" :size="20" />
-          <div class="min-w-0 flex-1">
-            <p class="truncate font-medium">{{ name(i.originPath) }}</p>
-            <p class="muted truncate text-xs">{{ $t('trash.meta', { path: i.originPath, time: formatTime(i.deletedAt), days: daysLeft(i) }) }}</p>
-          </div>
-          <span class="muted tabular-nums">{{ i.isDir ? '' : formatSize(i.size) }}</span>
-          <button class="btn" @click="restore(i)">{{ $t('trash.restore') }}</button>
-          <button class="btn btn-danger" @click="purgeTarget = i">{{ $t('trash.purge') }}</button>
-        </li>
-      </TransitionGroup>
+      <DataTable v-if="items.length" :table="table">
+        <TransitionGroup name="list" tag="tbody">
+          <tr v-for="i in rows" :key="i.id" class="border-b border-[var(--border)] last:border-0 hover:bg-[var(--surface-muted)]">
+            <td class="px-4 py-2.5">
+              <div class="flex items-center gap-3">
+                <FileIcon :entry="{ isDir: i.isDir, name: i.originPath }" :size="20" />
+                <div class="min-w-0 flex-1">
+                  <p class="truncate font-medium" :title="name(i.originPath)">{{ name(i.originPath) }}</p>
+                  <!-- 窄屏隐藏了时间列，信息并入第二行 -->
+                  <p class="muted truncate text-xs md:hidden">{{ $t('trash.meta', { path: i.originPath, time: formatTime(i.deletedAt), days: daysLeft(i) }) }}</p>
+                  <p class="muted hidden truncate text-xs md:block" :title="i.originPath">{{ i.originPath }}</p>
+                </div>
+              </div>
+            </td>
+            <td class="muted hidden truncate px-2 text-center tabular-nums sm:table-cell">{{ i.isDir ? '—' : formatSize(i.size) }}</td>
+            <td class="muted hidden truncate px-2 text-center tabular-nums md:table-cell">{{ formatTime(i.deletedAt) }}</td>
+            <td class="muted hidden truncate px-2 text-center tabular-nums md:table-cell">{{ $t('trash.daysLeft', { n: daysLeft(i) }) }}</td>
+            <td class="whitespace-nowrap px-4 text-right">
+              <button class="btn btn-sm" @click="restore(i)">{{ $t('trash.restore') }}</button>
+              <button class="btn btn-danger btn-sm ml-1" @click="purgeTarget = i">{{ $t('trash.purge') }}</button>
+            </td>
+          </tr>
+        </TransitionGroup>
+      </DataTable>
     </div>
     <Modal v-model:open="emptyOpen" :title="$t('trash.empty')" :description="$t('trash.emptyDesc')">
       <template #footer>

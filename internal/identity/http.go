@@ -473,7 +473,11 @@ func (h *HTTP) listAudit(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	es, err := h.audit.List(r.Context(), audit.Query{UserID: q.Get("userId"), Action: q.Get("action"), Path: q.Get("path"), Before: before, Limit: limit})
+	offset, _ := strconv.Atoi(q.Get("offset"))
+	es, err := h.audit.List(r.Context(), audit.Query{
+		UserID: q.Get("userId"), Action: q.Get("action"), Path: q.Get("path"), Before: before, Limit: limit,
+		Sort: q.Get("sort"), Asc: q.Get("order") == "asc", Offset: offset,
+	})
 	if err != nil {
 		return err
 	}

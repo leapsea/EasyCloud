@@ -285,6 +285,23 @@ func (h *HTTP) MountAdmin(r chi.Router) {
 		return nil
 	}
 	r.Get(Prefix, httpx.Handler(show).With(h.log))
+	// Called right before the file manager opens the directory. Showing the
+	// settings must not create it: an administrator who deleted it and comes to
+	// switch the drive off would find it back.
+	r.Post(Prefix+"/folder", httpx.Handler(func(w http.ResponseWriter, req *http.Request) error {
+		c, err := h.svc.Config(req.Context())
+		if err != nil {
+			return err
+		}
+		if !c.Enabled {
+			return ErrOff
+		}
+		if err := h.svc.Ensure(req.Context()); err != nil {
+			return err
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]string{"path": c.Path})
+		return nil
+	}).With(h.log))
 	r.Put(Prefix, httpx.Handler(func(w http.ResponseWriter, req *http.Request) error {
 		var c Config
 		if err := httpx.DecodeJSON(req, &c); err != nil {

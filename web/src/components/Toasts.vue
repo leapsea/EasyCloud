@@ -21,7 +21,7 @@ const VISIBLE = 3
 const expanded = ref(false)
 // Natural card heights, measured on the content (cards behind the front one
 // are squeezed to its height while stacked) plus padding and border.
-const CHROME = 34
+const CHROME = 18
 const heights = reactive<Record<number, number>>({})
 const ro = new ResizeObserver((es) => {
   for (const e of es) {
@@ -38,12 +38,12 @@ function track(el: unknown, id: number) {
 }
 
 const ordered = computed(() => [...toast.items].reverse()) // newest first
-const frontH = computed(() => (ordered.value[0] ? heights[ordered.value[0].id] ?? 72 : 0))
+const frontH = computed(() => (ordered.value[0] ? heights[ordered.value[0].id] ?? 64 : 0))
 
 function style(t: Toast, i: number) {
   if (expanded.value) {
     let y = 0
-    for (let k = 0; k < i; k++) y += (heights[ordered.value[k].id] ?? 72) + GAP
+    for (let k = 0; k < i; k++) y += (heights[ordered.value[k].id] ?? 64) + GAP
     return { transform: `translateY(${y}px)`, zIndex: 100 - i, opacity: 1 }
   }
   const shown = i < VISIBLE
@@ -59,7 +59,7 @@ function style(t: Toast, i: number) {
 const boxHeight = computed(() => {
   const n = ordered.value.length
   if (!n) return 0
-  if (expanded.value) return ordered.value.reduce((a, t) => a + (heights[t.id] ?? 72), 0) + GAP * (n - 1)
+  if (expanded.value) return ordered.value.reduce((a, t) => a + (heights[t.id] ?? 64), 0) + GAP * (n - 1)
   return frontH.value + PEEK * (Math.min(n, VISIBLE) - 1)
 })
 
@@ -77,6 +77,7 @@ function copyId(t: Toast) { if (t.requestId) clipCopy(t.requestId).catch(() => {
 <template>
   <section
     class="toasts fixed right-4 top-4 z-[60] w-[min(calc(100vw-2rem),380px)]"
+    :class="expanded && 'toasts-expanded'"
     :style="{ height: boxHeight + 'px' }"
     :aria-label="$t('toast.region')"
     @mouseenter="enter" @mouseleave="leave" @focusin="enter" @focusout="leave"
@@ -92,11 +93,11 @@ function copyId(t: Toast) { if (t.requestId) clipCopy(t.requestId).catch(() => {
           :role="t.kind === 'error' || t.kind === 'warn' ? 'alert' : 'status'"
         >
           <!-- Content of older cards is hidden while stacked: only their edge shows. -->
-          <div :ref="(el) => track(el, t.id)" class="flex items-start gap-3 transition-opacity duration-200" :class="!expanded && i > 0 ? 'opacity-0' : ''">
+          <div :ref="(el) => track(el, t.id)" class="flex items-start gap-2 transition-opacity duration-200" :class="!expanded && i > 0 ? 'opacity-0' : ''">
             <component :is="icons[t.kind]" class="toast-accent mt-0.5 h-5 w-5 shrink-0" :stroke-width="2" />
             <div class="min-w-0 flex-1">
               <p class="toast-accent text-[15px] font-semibold leading-6">{{ t.title }}</p>
-              <p v-if="t.text" class="mt-1 break-words text-sm leading-6 text-[var(--text)]">{{ t.text }}</p>
+              <p v-if="t.text" class="mt-0.5 break-words text-sm leading-5 text-[var(--text)]">{{ t.text }}</p>
               <div v-if="t.action || t.requestId" class="mt-2.5 flex flex-wrap gap-2">
                 <button v-if="t.action" class="btn btn-primary btn-sm" @click="go(t)">{{ actionLabel(t.action) }}</button>
                 <button v-if="t.requestId" class="btn btn-sm" :title="$t('toast.copyIdHint')" @click="copyId(t)">{{ $t('toast.copyId') }}</button>
@@ -113,7 +114,10 @@ function copyId(t: Toast) { if (t.requestId) clipCopy(t.requestId).catch(() => {
 </template>
 
 <style scoped>
-.toasts { transition: height 0.3s ease; pointer-events: none; }
+.toasts { pointer-events: none; }
+/* 展开后整个区域（含卡片间隙）都算悬停，否则鼠标停在间隙里会反复收起、展开。
+   容器高度不做过渡：命中区域须立即覆盖展开后的范围，不能落后于卡片动画。 */
+.toasts-expanded { pointer-events: auto; }
 .toast-slot { transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s ease, height 0.3s ease; }
 .toast-card {
   pointer-events: auto;
@@ -122,7 +126,7 @@ function copyId(t: Toast) { if (t.requestId) clipCopy(t.requestId).catch(() => {
   border-radius: 0.75rem;
   border: 1px solid var(--tc-border);
   background: var(--tc-bg);
-  padding: 1rem 1rem 1rem 1.1rem;
+  padding: 0.5rem 0.75rem; /* 改动时同步 CHROME（上下内边距 + 边框） */
   box-shadow: 0 8px 24px -6px rgb(15 23 42 / 0.14), 0 2px 6px -2px rgb(15 23 42 / 0.08);
 }
 .toast-accent { color: var(--tc-accent); }
@@ -144,6 +148,6 @@ function copyId(t: Toast) { if (t.requestId) clipCopy(t.requestId).catch(() => {
 .toast-leave-to { opacity: 0 !important; transform: translateX(40px) !important; }
 .toast-leave-active { transition: transform 0.25s ease, opacity 0.2s ease; }
 @media (prefers-reduced-motion: reduce) {
-  .toasts, .toast-slot, .toast-leave-active { transition: none; }
+  .toast-slot, .toast-leave-active { transition: none; }
 }
 </style>

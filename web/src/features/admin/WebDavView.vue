@@ -75,7 +75,8 @@ async function remove() {
         <button class="btn btn-primary mt-2" @click="startCreate"><Plus class="h-4 w-4" />{{ $t('webdav.new') }}</button>
       </div>
 
-      <article v-for="c in items" :key="c.id" class="card flex flex-col p-4" :class="!c.enabled && 'opacity-70'">
+      <!-- 只有一个连接时跨两列居中，避免右半边空白 -->
+      <article v-for="c in items" :key="c.id" class="card flex flex-col p-4 lg:only:col-span-2 lg:only:mx-auto lg:only:w-full lg:only:max-w-3xl" :class="!c.enabled && 'opacity-70'">
         <header class="flex items-start gap-3">
           <div class="min-w-0 flex-1">
             <p class="flex items-center gap-2"><span class="truncate font-medium">{{ c.name }}</span><span v-if="c.adaptive" class="badge shrink-0">{{ $t('webdav.adaptiveBadge') }}</span></p>

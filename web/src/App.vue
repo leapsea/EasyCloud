@@ -36,7 +36,6 @@ const nav = [
   { to: '/files', label: 'nav.files', icon: FolderOpen },
   { to: '/shares', label: 'nav.shares', icon: Share2 },
   { to: '/trash', label: 'nav.trash', icon: Trash2 },
-  { to: '/account', label: 'nav.account', icon: CircleUserRound },
 ]
 // Files of a kind across everything the user may read.
 const categoryNav = [
@@ -107,13 +106,21 @@ const adminNav = [
       <div class="mt-auto flex flex-col gap-2 pt-3">
         <template v-if="!isCollapsed">
           <QuotaBar />
-          <div class="flex items-center gap-1.5 px-1 text-sm">
-            <span class="min-w-0 flex-1 truncate">{{ auth.user?.displayName }}</span>
+          <!-- 用户名即「我的账号」入口 -->
+          <div class="flex items-center gap-1.5 text-sm">
+            <RouterLink
+              to="/account" :title="$t('nav.account')" :aria-label="`${$t('nav.account')} · ${auth.user?.displayName ?? ''}`"
+              class="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-3 hover:bg-[var(--surface-muted)]" active-class="!bg-brand-50 text-brand-700"
+            ><CircleUserRound class="h-4 w-4 shrink-0 opacity-80" :stroke-width="1.75" aria-hidden="true" /><span class="truncate">{{ auth.user?.displayName }}</span></RouterLink>
             <ThemeToggle />
             <button class="btn btn-sm" @click="logout">{{ $t('nav.signOut') }}</button>
           </div>
         </template>
         <div v-else class="flex flex-col items-center gap-1.5">
+          <RouterLink
+            to="/account" :title="$t('nav.account')" :aria-label="$t('nav.account')"
+            class="flex h-8 w-full items-center justify-center rounded-lg hover:bg-[var(--surface-muted)]" active-class="!bg-brand-50 text-brand-700"
+          ><CircleUserRound class="h-4 w-4 opacity-80" :stroke-width="1.75" aria-hidden="true" /></RouterLink>
           <ThemeToggle />
           <button class="btn btn-sm !px-1.5" :title="$t('nav.signOut')" :aria-label="$t('nav.signOut')" @click="logout"><LogOut class="h-3.5 w-3.5" /></button>
         </div>

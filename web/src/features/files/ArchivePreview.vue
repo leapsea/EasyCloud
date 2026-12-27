@@ -6,6 +6,8 @@ import Modal from '@/components/Modal.vue'
 import { errorMessage } from '@/api/client'
 import { filesApi, type ArchiveItem, type FileEntry } from '@/api/files'
 import { formatSize, formatTime } from '@/components/format'
+import DataTable from '@/components/table/DataTable.vue'
+import { timeValue, useTable } from '@/components/table/useTable'
 
 // Browses an archive's table of contents without extracting it. Folders are
 // derived from the entry paths (many archives have no explicit folder entries).
@@ -19,9 +21,10 @@ const truncated = ref(false)
 const loading = ref(false)
 const error = ref('')
 const cwd = ref('') // folder inside the archive, '' = top level
+const active = ref('') // the clicked row; a double click (or Enter) opens a folder
 
 watch(() => props.entry, async (e) => {
-  items.value = []; truncated.value = false; error.value = ''; cwd.value = ''
+  items.value = []; truncated.value = false; error.value = ''; cwd.value = ''; active.value = ''
   if (!e) return
   loading.value = true
   try {
@@ -52,8 +55,12 @@ const tree = computed(() => {
   for (const [p, kids] of dirs) { if (p) { const segs = p.split('/'); const parent = dirs.get(segs.slice(0, -1).join('/'))?.get(segs[segs.length - 1]); if (parent) parent.count = kids.size } }
   return dirs
 })
-const rows = computed(() => [...(tree.value.get(cwd.value)?.values() ?? [])].sort((a, b) =>
-  a.isDir !== b.isDir ? (a.isDir ? -1 : 1) : a.name.localeCompare(b.name, 'zh-CN', { numeric: true })))
+const table = useTable<Row>('archive', [
+  { key: 'name', label: 'archive.name', value: (r) => r.name },
+  { key: 'size', label: 'archive.size', width: 104, value: (r) => (r.isDir ? r.count : r.size < 0 ? null : r.size) },
+  { key: 'modified', label: 'archive.modified', width: 168, value: (r) => (validTime(r.modTime) ? timeValue(r.modTime) : null), from: 'sm' },
+], { sort: { key: 'name', asc: true }, group: (r) => (r.isDir ? 0 : 1) })
+const rows = computed(() => table.sorted([...(tree.value.get(cwd.value)?.values() ?? [])]))
 const crumbs = computed(() => {
   const segs = cwd.value.split('/').filter(Boolean)
   return [{ name: props.entry?.name ?? '', path: '' }, ...segs.map((s, i) => ({ name: s, path: segs.slice(0, i + 1).join('/') }))]
@@ -79,19 +86,16 @@ const validTime = (s: string) => !!s && !s.startsWith('0001-')
       <div v-if="loading" class="muted flex h-full items-center justify-center gap-2 text-sm"><LoaderCircle class="h-4 w-4 animate-spin" />{{ $t('archive.loading') }}</div>
       <p v-else-if="error" class="flex h-full items-center justify-center px-6 text-center text-sm text-red-600">{{ error }}</p>
       <p v-else-if="!rows.length" class="muted flex h-full items-center justify-center text-sm">{{ $t('archive.empty') }}</p>
-      <table v-else class="w-full text-sm">
-        <thead class="sticky top-0 bg-[var(--surface)] text-xs text-[var(--text-muted)]">
-          <tr class="border-b border-[var(--border)]"><th class="px-3 py-2 text-left font-normal">{{ $t('archive.name') }}</th><th class="w-24 px-3 py-2 text-right font-normal">{{ $t('archive.size') }}</th><th class="hidden w-40 px-3 py-2 text-right font-normal sm:table-cell">{{ $t('archive.modified') }}</th></tr>
-        </thead>
+      <DataTable v-else :table="table">
         <tbody>
-          <tr v-for="r in rows" :key="r.path" class="border-b border-[var(--border)] last:border-0 hover:bg-[var(--surface-muted)]" :class="r.isDir && 'cursor-pointer'"
-            :tabindex="r.isDir ? 0 : undefined" @click="r.isDir && (cwd = r.path)" @keydown.enter="r.isDir && (cwd = r.path)">
-            <td class="max-w-0 px-3 py-1.5"><span class="flex items-center gap-2"><Folder v-if="r.isDir" class="h-4 w-4 shrink-0 text-amber-500" fill="currentColor" /><FileIco v-else class="h-4 w-4 shrink-0 text-[var(--text-muted)]" /><span class="truncate" :title="r.path">{{ r.name }}</span></span></td>
-            <td class="muted px-3 py-1.5 text-right tabular-nums">{{ r.isDir ? $t('archive.items', { n: r.count }) : r.size < 0 ? '—' : formatSize(r.size) }}</td>
-            <td class="muted hidden px-3 py-1.5 text-right tabular-nums sm:table-cell">{{ validTime(r.modTime) ? formatTime(r.modTime) : '' }}</td>
+          <tr v-for="r in rows" :key="r.path" class="border-b border-[var(--border)] last:border-0" :class="[active === r.path ? 'bg-brand-50' : 'hover:bg-[var(--surface-muted)]', r.isDir && 'cursor-pointer touch-manipulation select-none']"
+            :tabindex="r.isDir ? 0 : undefined" :title="r.isDir ? $t('picker.openHint') : undefined" @click="active = r.path" @dblclick="r.isDir && (cwd = r.path)" @keydown.enter="r.isDir && (cwd = r.path)">
+            <td class="px-3 py-1.5"><span class="flex items-center gap-2"><Folder v-if="r.isDir" class="h-4 w-4 shrink-0 text-amber-500" fill="currentColor" /><FileIco v-else class="h-4 w-4 shrink-0 text-[var(--text-muted)]" /><span class="truncate" :title="r.path">{{ r.name }}</span></span></td>
+            <td class="muted truncate px-2 py-1.5 text-center tabular-nums">{{ r.isDir ? $t('archive.items', { n: r.count }) : r.size < 0 ? '—' : formatSize(r.size) }}</td>
+            <td class="muted hidden truncate px-2 py-1.5 text-center tabular-nums sm:table-cell">{{ validTime(r.modTime) ? formatTime(r.modTime) : '' }}</td>
           </tr>
         </tbody>
-      </table>
+      </DataTable>
     </div>
     <p v-if="!loading && !error" class="muted mt-2 text-xs">{{ stats }}<template v-if="truncated"> · {{ $t('archive.truncated') }}</template></p>
     <template #footer>

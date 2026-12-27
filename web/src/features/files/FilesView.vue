@@ -4,13 +4,15 @@ import { isPdf, isTextFile, mediaKind } from '@/components/fileKinds'
 import { openTranscode, videosOf } from './transcode'
 import PageHeader from '@/components/PageHeader.vue'
 import { t as tr } from '@/i18n'
-import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, Ellipsis, ExternalLink, FileVideo, FolderInput, FolderOpen, FolderPlus, Info, LayoutGrid, List, ListPlus, LoaderCircle, PackageOpen, PackagePlus, PencilLine, RotateCw, Search, SearchX, Share2, Trash2, Upload, X } from 'lucide-vue-next'
+import { ChevronRight, Copy, Download, Ellipsis, ExternalLink, FileVideo, FolderInput, FolderOpen, FolderPlus, Info, LayoutGrid, List, ListPlus, LoaderCircle, PackageOpen, PackagePlus, PencilLine, RotateCw, Search, SearchX, Share2, Trash2, Upload, X } from 'lucide-vue-next'
 import {
   ContextMenuContent, ContextMenuItem, ContextMenuPortal, ContextMenuRoot, ContextMenuSeparator, ContextMenuTrigger,
   DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger,
 } from 'reka-ui'
 import FileIcon from '@/components/FileIcon.vue'
-import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import HeadCell from '@/components/table/HeadCell.vue'
+import { timeValue, useTable } from '@/components/table/useTable'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { useMediaQuery } from '@vueuse/core'
@@ -48,43 +50,15 @@ type ViewMode = 'list' | 'grid'
 const readMode = (): ViewMode => { try { return localStorage.getItem('ec.view') === 'grid' ? 'grid' : 'list' } catch { return 'list' } }
 const viewMode = ref<ViewMode>(readMode())
 
-// Resizable columns (name takes the rest). Widths are remembered per browser.
-type ResizableCol = 'size' | 'modified'
-const COL_DEFAULT: Record<ResizableCol, number> = { size: 104, modified: 168 }
-const COL_MIN = 64, COL_MAX = 420
-const readCols = (): Record<ResizableCol, number> => {
-  try { return { ...COL_DEFAULT, ...JSON.parse(localStorage.getItem('ec.cols') ?? '{}') } } catch { return { ...COL_DEFAULT } }
-}
-const colW = ref(readCols())
-watch(colW, (w) => { try { localStorage.setItem('ec.cols', JSON.stringify(w)) } catch { /* private mode */ } }, { deep: true })
+// 名称列占满剩余宽度，其余列可调宽；存储键沿用旧值，保留用户已调好的列宽。
+const table = useTable<FileEntry>('files', [
+  { key: 'name', label: 'files.col.name', value: (e) => e.name },
+  { key: 'size', label: 'files.col.size', width: 104, value: (e) => e.size },
+  { key: 'modified', label: 'files.col.modified', width: 168, value: (e) => timeValue(e.modTime), from: 'sm' },
+], { sort: { key: 'name', asc: true }, group: (e) => (e.isDir ? 0 : 1), storageKey: 'ec.cols' })
 const wide = useMediaQuery('(min-width: 640px)')
-const gridCols = computed(() => wide.value
-  ? `2rem minmax(8rem,1fr) ${colW.value.size}px ${colW.value.modified}px`
-  : `2rem minmax(0,1fr) ${colW.value.size}px`)
-// The handle sits on a column's left edge: dragging left widens that column.
-function startResize(ev: PointerEvent, col: ResizableCol) {
-  ev.preventDefault()
-  const startX = ev.clientX, startW = colW.value[col]
-  const el = ev.target as HTMLElement
-  el.setPointerCapture(ev.pointerId)
-  document.body.classList.add('col-resizing')
-  const move = (e: PointerEvent) => { colW.value[col] = Math.round(Math.min(COL_MAX, Math.max(COL_MIN, startW - (e.clientX - startX)))) }
-  const up = () => {
-    el.removeEventListener('pointermove', move)
-    el.removeEventListener('pointerup', up)
-    el.removeEventListener('pointercancel', up)
-    document.body.classList.remove('col-resizing')
-  }
-  el.addEventListener('pointermove', move)
-  el.addEventListener('pointerup', up)
-  el.addEventListener('pointercancel', up)
-}
-const resetCol = (col: ResizableCol) => { colW.value[col] = COL_DEFAULT[col] }
-
-// Sort indicator with a reserved slot, so clicking a header never changes its width.
-const SortIcon = (props: { col: SortKey }) =>
-  h('span', { class: 'inline-flex h-3 w-3 shrink-0 items-center', 'aria-hidden': 'true' },
-    sort.value.key === props.col ? [h(sort.value.asc ? ArrowUp : ArrowDown, { class: 'h-3 w-3' })] : [])
+const gridCols = computed(() => ['2rem', ...table.visible.value.map((c) =>
+  c.width === undefined ? `minmax(${wide.value ? '8rem' : '0'},1fr)` : `${table.widths.value[c.key]}px`)].join(' '))
 watch(viewMode, (m) => { try { localStorage.setItem('ec.view', m) } catch { /* private mode */ } })
 
 const dir = computed(() => (typeof route.query.path === 'string' && route.query.path) || '/')
@@ -129,21 +103,10 @@ watch([query, scope], ([q, sc]) => {
 })
 // Global results replace the listing (below the toolbar) while a query is active.
 const searchMode = computed(() => scope.value === 'all' && !!query.value.trim())
-type SortKey = 'name' | 'size' | 'modTime'
-const sort = ref<{ key: SortKey; asc: boolean }>({ key: 'name', asc: true })
-
 const entries = computed(() => {
   const q = filter.value.trim().toLowerCase()
   const list = (listing.value?.entries ?? []).filter((e) => !q || e.name.toLowerCase().includes(q))
-  const { key, asc } = sort.value
-  return [...list].sort((a, b) => {
-    if (a.isDir !== b.isDir) return a.isDir ? -1 : 1
-    let c = 0
-    if (key === 'name') c = a.name.localeCompare(b.name, 'zh-CN', { numeric: true })
-    else if (key === 'size') c = a.size - b.size
-    else c = a.modTime.localeCompare(b.modTime)
-    return asc ? c : -c
-  })
+  return table.sorted(list)
 })
 const selectedEntries = computed(() => entries.value.filter((e) => selected.value.has(e.path)))
 // System directories (/user, personal spaces) cannot be deleted, moved or renamed; the server enforces this too.
@@ -303,7 +266,6 @@ function toggle(e: FileEntry) {
 }
 const allSelected = computed(() => entries.value.length > 0 && selectedEntries.value.length === entries.value.length)
 function toggleAll() { selected.value = allSelected.value ? new Set() : new Set(entries.value.map((e) => e.path)) }
-function setSort(key: SortKey) { sort.value = { key, asc: sort.value.key === key ? !sort.value.asc : true } }
 
 // Dialogs
 const mkdirOpen = ref(false), mkdirName = ref('')
@@ -529,17 +491,7 @@ const rows = computed(() => virtualizer.value.getVirtualItems())
       <GalleryView v-if="viewMode === 'grid' && entries.length" :entries="entries" :selected="selected" class="min-h-0 flex-1" @open="open" @select="clickRow" />
       <div v-if="viewMode === 'list'" class="col-header muted grid h-9 shrink-0 select-none items-center gap-2 border-b border-[var(--border)] bg-[var(--surface-muted)] px-3 text-xs" :style="{ gridTemplateColumns: gridCols }">
         <input type="checkbox" :checked="allSelected" :aria-label="$t('files.selectAll')" @change="toggleAll" />
-        <button class="flex min-w-0 items-center justify-center gap-1 hover:text-[var(--text)]" @click="setSort('name')">
-          <span class="truncate">{{ $t('files.col.name') }}</span><SortIcon col="name" />
-        </button>
-        <div class="relative flex min-w-0 justify-center">
-          <span class="col-resizer" :title="$t('files.resizeCol')" @pointerdown="startResize($event, 'size')" @dblclick="resetCol('size')" />
-          <button class="flex min-w-0 items-center gap-1 hover:text-[var(--text)]" @click="setSort('size')"><span class="truncate">{{ $t('files.col.size') }}</span><SortIcon col="size" /></button>
-        </div>
-        <div v-if="wide" class="relative flex min-w-0 justify-center">
-          <span class="col-resizer" :title="$t('files.resizeCol')" @pointerdown="startResize($event, 'modified')" @dblclick="resetCol('modified')" />
-          <button class="flex min-w-0 items-center gap-1 hover:text-[var(--text)]" @click="setSort('modTime')"><span class="truncate">{{ $t('files.col.modified') }}</span><SortIcon col="modTime" /></button>
-        </div>
+        <HeadCell v-for="c in table.visible.value" :key="c.key" :table="table" :column="c" />
       </div>
       <div v-if="searchMode" class="absolute inset-0 z-10 flex flex-col overflow-hidden bg-[var(--surface)]">
         <p class="muted flex shrink-0 items-center gap-2 border-b border-[var(--border)] px-3 py-2 text-xs">

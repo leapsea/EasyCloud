@@ -2,6 +2,7 @@
 /** 匿名网盘的后台设置：开关、访问地址、空间占用与各项限制。 */
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { Copy, ExternalLink, FolderOpen, TriangleAlert } from 'lucide-vue-next'
 import PageHeader from '@/components/PageHeader.vue'
 import FolderPicker from '@/features/files/FolderPicker.vue'
@@ -12,6 +13,7 @@ import { useToast } from '@/stores/toast'
 
 const { t } = useI18n()
 const toast = useToast()
+const router = useRouter()
 const MB = 1024 ** 2
 const GB = 1024 ** 3
 const status = ref<AnonymousStatus | null>(null)
@@ -49,15 +51,25 @@ async function save() {
   const s = await put({ enabled: status.value!.enabled, path: path.trim(), totalSize: Math.round(totalGB * GB), maxFileSize: Math.round(fileMB * MB), retentionDays: days })
   if (s) { show(s); toast.success(t('toast.saved'), t('toast.settingSavedD')) }
 }
+// 目录可能已被手动删除：跳转前先确保它存在，否则文件页会提示资源不存在。
+const opening = ref(false)
+async function manage() {
+  opening.value = true
+  try {
+    const { path } = await anonymousApi.openFolder()
+    await router.push({ path: '/files', query: { path } })
+  } catch (e) { toast.error(e) } finally { opening.value = false }
+}
 async function copy() {
   try { await copyText(anonymousUrl()); toast.success(t('toast.copied'), t('toast.copiedD')) } catch { toast.warn(t('toast.copyFailed'), t('toast.copyFailedD')) }
 }
 </script>
 
 <template>
-  <section class="max-w-2xl">
+  <section>
     <PageHeader :title="$t('nav.anonymous')" :subtitle="$t('anonymous.subtitle')" />
-    <div v-if="status" class="flex flex-col gap-3">
+    <!-- 标题栏通栏，与其他页面对齐；窄表单居中，两侧均匀留白 -->
+    <div v-if="status" class="mx-auto flex w-full max-w-2xl flex-col gap-3">
       <div class="card p-4">
         <div class="flex items-center gap-3">
           <div class="min-w-0 flex-1">
@@ -83,7 +95,7 @@ async function copy() {
             <span class="font-medium">{{ $t('anonymous.used', { used: formatSize(status.usedBytes), total: formatSize(status.totalSize) }) }}</span>
             <span class="muted"> · {{ $t('anonymous.files', { n: status.files }) }}</span>
           </p>
-          <RouterLink class="btn btn-sm" :to="{ path: '/files', query: { path: status.path } }"><FolderOpen class="h-3.5 w-3.5" />{{ $t('anonymous.manage') }}</RouterLink>
+          <button type="button" class="btn btn-sm" :disabled="!status.enabled || opening" @click="manage"><FolderOpen class="h-3.5 w-3.5" />{{ $t('anonymous.manage') }}</button>
         </div>
         <div class="mt-2 h-1.5 overflow-hidden rounded bg-[var(--border)]">
           <div class="h-full" :class="percent > 90 ? 'bg-red-500' : 'bg-brand-500'" :style="{ width: `${percent}%` }" />

@@ -9,6 +9,8 @@ import { useToast } from '@/stores/toast'
 import Modal from '@/components/Modal.vue'
 import FolderPicker from '@/features/files/FolderPicker.vue'
 import { formatTime } from '@/components/format'
+import DataTable from '@/components/table/DataTable.vue'
+import { timeValue, useTable } from '@/components/table/useTable'
 const { t } = useI18n()
 
 const toast = useToast()
@@ -37,7 +39,13 @@ function subjectLabel(g: { subjectType: string; subjectId: string }) {
 }
 const filterLabel = computed(() => filter.value.type ? subjectLabel({ subjectType: filter.value.type, subjectId: filter.value.id! }) : '')
 
-// Grants grouped by subject (users first, then departments), each group sorted by folder.
+const table = useTable<Grant>('grants', [
+  { key: 'folder', label: 'grants.col.folder', value: (g) => g.path },
+  { key: 'perm', label: 'grants.col.perm', width: 128, value: (g) => g.perm },
+  { key: 'time', label: 'audit.col.time', width: 168, value: (g) => timeValue(g.createdAt), from: 'md' },
+  { key: 'actions', width: 112, fixed: true },
+], { sort: { key: 'folder', asc: true } })
+// 按授权对象分组（用户在前、部门在后），表头排序作用于各组内部。
 const grouped = computed(() => {
   const m = new Map<string, { key: string; type: string; label: string; items: Grant[] }>()
   for (const g of grants.value) {
@@ -46,7 +54,7 @@ const grouped = computed(() => {
     m.get(key)!.items.push(g)
   }
   const list = [...m.values()]
-  list.forEach((x) => x.items.sort((a, b) => a.path.localeCompare(b.path)))
+  list.forEach((x) => { x.items = table.sorted(x.items) })
   return list.sort((a, b) => (a.type === b.type ? a.label.localeCompare(b.label) : a.type === 'user' ? -1 : 1))
 })
 
@@ -80,27 +88,24 @@ const isHome = (g: Grant) => g.subjectType === 'user' && g.path === `/user/${use
     </PageHeader>
     <div class="card min-h-0 flex-1 overflow-auto">
       <p v-if="!grants.length" class="muted p-10 text-center text-sm">{{ $t('grants.none') }}</p>
-      <table v-else class="w-full text-sm">
-        <thead class="muted sticky top-0 whitespace-nowrap bg-[var(--surface)] text-left text-xs">
-          <tr class="border-b border-[var(--border)]"><th class="px-4 py-2">{{ $t('grants.col.folder') }}</th><th class="px-2">{{ $t('grants.col.perm') }}</th><th class="hidden px-2 md:table-cell">{{ $t('audit.col.time') }}</th><th /></tr>
-        </thead>
+      <DataTable v-else :table="table">
         <tbody v-for="grp in grouped" :key="grp.key">
           <tr class="border-b border-[var(--border)] bg-[var(--surface-sunken)]">
-            <td colspan="4" class="px-4 py-2 font-medium">
+            <td :colspan="table.visible.value.length" class="px-4 py-2 font-medium">
               <span class="inline-flex items-center gap-1.5"><Building2 v-if="grp.type === 'group'" class="h-4 w-4 text-brand-600" :stroke-width="1.75" /><UserRound v-else class="h-4 w-4 text-[var(--text-muted)]" :stroke-width="1.75" />{{ grp.label }}<span class="muted text-xs font-normal">· {{ grp.items.length }}</span></span>
             </td>
           </tr>
           <tr v-for="g in grp.items" :key="g.id" class="border-b border-[var(--border)] last:border-0">
-            <td class="py-2.5 pl-9 pr-4 font-mono text-xs">
+            <td class="truncate py-2.5 pl-9 pr-4 font-mono text-xs" :title="g.path">
               <RouterLink class="hover:underline" :to="{ path: '/files', query: { path: g.path } }">{{ g.path }}</RouterLink>
               <span v-if="isHome(g)" class="muted ml-1 font-sans">({{ $t('quota.personal') }})</span>
             </td>
-            <td class="px-2"><span class="badge" :class="g.perm === 'rw' ? 'badge-success' : 'badge-warning'">{{ g.perm === 'rw' ? $t('grants.rw') : $t('files.readOnly') }}</span></td>
-            <td class="muted hidden px-2 text-xs md:table-cell">{{ formatTime(g.createdAt) }}</td>
+            <td class="px-2 text-center"><span class="badge" :class="g.perm === 'rw' ? 'badge-success' : 'badge-warning'">{{ g.perm === 'rw' ? $t('grants.rw') : $t('files.readOnly') }}</span></td>
+            <td class="muted hidden truncate px-2 text-center text-xs tabular-nums md:table-cell">{{ formatTime(g.createdAt) }}</td>
             <td class="px-4 text-right"><button class="btn btn-danger btn-sm" @click="del(g)">{{ $t('grants.revoke') }}</button></td>
           </tr>
         </tbody>
-      </table>
+      </DataTable>
     </div>
 
     <Modal v-model:open="newOpen" :title="$t('grants.new')" wide>

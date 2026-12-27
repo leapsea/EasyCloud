@@ -22,6 +22,12 @@ const contentStyle = computed(() => ({
   top: `${(props.large || props.fill ? 6 : 14) + level.value * 6}%`,
   scale: layer.behind.value > 0 ? String(1 - 0.04 * layer.behind.value) : '1',
 }))
+
+// Toasts float above the dialog but live outside it: using one must not
+// count as a click outside, which would close the dialog.
+function keepForToast(e: CustomEvent<{ originalEvent: Event }>) {
+  if ((e.detail.originalEvent.target as Element | null)?.closest?.('.toasts')) e.preventDefault()
+}
 </script>
 
 <template>
@@ -35,6 +41,7 @@ const contentStyle = computed(() => ({
           class="fixed left-1/2 flex -translate-x-1/2 flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[0_24px_64px_-16px_rgb(15_23_42/0.35)] outline-none transition-[scale,top] duration-200 ease-out"
           :class="[fill ? 'h-[88vh] w-[min(94vw,1100px)]' : large ? 'max-h-[88vh] w-[min(94vw,920px)]' : wide ? 'max-h-[76vh] w-[min(92vw,540px)]' : 'max-h-[76vh] w-[min(92vw,420px)]', level > 0 && 'shadow-[0_32px_80px_-12px_rgb(15_23_42/0.5)]']"
           :style="contentStyle"
+          @interact-outside="keepForToast"
         >
           <!-- Title and actions stay put; only the body scrolls when content is tall. -->
           <div class="shrink-0">

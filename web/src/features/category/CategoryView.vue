@@ -14,6 +14,8 @@ import FileIcon from '@/components/FileIcon.vue'
 import { filesApi, type FileEntry } from '@/api/files'
 import type { ViewerPlugin } from '@/api/plugins'
 import { formatSize, formatTime, parentPath } from '@/components/format'
+import DataTable from '@/components/table/DataTable.vue'
+import { type SortState, useTable } from '@/components/table/useTable'
 import { usePlugins, isOffice } from '@/stores/plugins'
 import { usePlayer } from '@/stores/player'
 import { useToast } from '@/stores/toast'
@@ -52,6 +54,17 @@ const SORTS = [
   { key: 'size-asc', sort: 'size', order: 'asc', label: 'category.sort.smallest' },
 ] as const
 const sortKey = ref<(typeof SORTS)[number]['key']>(kind.value === 'other' ? 'size-desc' : 'mtime-desc')
+
+// 表头与右上角的排序下拉框共用 sortKey，两处始终一致；排序由服务端完成。
+const tableSort = computed<SortState | null>({
+  get: () => { const [key, order] = sortKey.value.split('-'); return { key, asc: order === 'asc' } },
+  set: (s) => { if (s) sortKey.value = `${s.key}-${s.asc ? 'asc' : 'desc'}` as typeof sortKey.value },
+})
+const table = useTable<FileEntry>('category', [
+  { key: 'name', label: 'files.col.name', sortable: true },
+  { key: 'size', label: 'files.col.size', width: 104, sortable: true, from: 'sm' },
+  { key: 'mtime', label: 'files.col.modified', width: 168, sortable: true, from: 'md' },
+], { sort: tableSort })
 
 // Type filter tags per kind (keys match the server's Category.Types; ""
 // is all, "other" is everything outside the listed types).
@@ -236,21 +249,29 @@ const thumbUrl = (e: FileEntry) => `/api/files/thumb?size=128&path=${encodeURICo
                 @open="open" @select="(e) => select(e)" @more="load()"
               />
               <div v-else class="min-h-0 flex-1 overflow-auto">
-                <div
-                  v-for="e in items" :key="e.path" :data-path="e.path"
-                  class="flex cursor-default select-none items-center gap-3 border-b border-[var(--border)] px-4 py-2 text-sm last:border-0"
-                  :class="selected.has(e.path) ? 'bg-brand-50' : 'hover:bg-[var(--surface-muted)]'"
-                  @click="select(e)" @dblclick="open(e)"
-                >
-                  <img v-if="e.thumb" :src="thumbUrl(e)" loading="lazy" decoding="async" alt="" class="h-8 w-8 shrink-0 rounded object-cover" />
-                  <FileIcon v-else :entry="e" :size="22" />
-                  <div class="min-w-0 flex-1">
-                    <p class="truncate" :title="e.name">{{ e.name }}</p>
-                    <button class="muted block max-w-full truncate text-left text-xs hover:text-[var(--text)] hover:underline" :title="$t('details.openLocation')" @click.stop="openLocation(e)">{{ parentPath(e.path) }}</button>
-                  </div>
-                  <span class="muted hidden w-20 shrink-0 text-right text-xs tabular-nums sm:block">{{ formatSize(e.size) }}</span>
-                  <span class="muted hidden w-36 shrink-0 text-right text-xs tabular-nums md:block">{{ formatTime(e.modTime) }}</span>
-                </div>
+                <DataTable :table="table">
+                  <tbody>
+                    <tr
+                      v-for="e in items" :key="e.path" :data-path="e.path"
+                      class="cursor-default select-none border-b border-[var(--border)] last:border-0"
+                      :class="selected.has(e.path) ? 'bg-brand-50' : 'hover:bg-[var(--surface-muted)]'"
+                      @click="select(e)" @dblclick="open(e)"
+                    >
+                      <td class="px-4 py-2">
+                        <div class="flex items-center gap-3">
+                          <img v-if="e.thumb" :src="thumbUrl(e)" loading="lazy" decoding="async" alt="" class="h-8 w-8 shrink-0 rounded object-cover" />
+                          <FileIcon v-else :entry="e" :size="22" />
+                          <div class="min-w-0 flex-1">
+                            <p class="truncate" :title="e.name">{{ e.name }}</p>
+                            <button class="muted block max-w-full truncate text-left text-xs hover:text-[var(--text)] hover:underline" :title="$t('details.openLocation')" @click.stop="openLocation(e)">{{ parentPath(e.path) }}</button>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="muted hidden truncate px-2 text-center tabular-nums sm:table-cell">{{ formatSize(e.size) }}</td>
+                      <td class="muted hidden truncate px-2 text-center tabular-nums md:table-cell">{{ formatTime(e.modTime) }}</td>
+                    </tr>
+                  </tbody>
+                </DataTable>
                 <div v-if="!done" ref="sentinel" class="h-px" />
               </div>
               <div v-if="loading" class="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">

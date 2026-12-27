@@ -464,6 +464,7 @@ export default {
     "location": "Current location",
     "newName": "New folder name",
     "noSub": "No subfolders",
+    "openHint": "Double-click to open",
     "tickedN": "{n} selected",
     "up": "Parent folder",
     "willSelect": "Selected: "
@@ -844,6 +845,11 @@ export default {
     "title": "Transfers"
   },
   "trash": {
+    "col": {
+      "deleted": "Deleted",
+      "remaining": "Time left"
+    },
+    "daysLeft": "{n} d",
     "emptied": "Removed {n} item(s)",
     "empty": "Empty recycle bin",
     "emptyDesc": "All items will be deleted permanently. This cannot be undone.",

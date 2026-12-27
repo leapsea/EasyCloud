@@ -187,3 +187,64 @@ func TestAnonymousDrive(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The folder is created when the drive is switched on or opened, never by
+// looking at the settings or switching off.
+func TestAnonymousFolderCreation(t *testing.T) {
+	e := newEnv(t)
+	admin := e.client()
+	admin.login("admin", "adminpass1")
+	exists := func(name string) bool {
+		_, err := os.Stat(filepath.Join(e.data, name))
+		return err == nil
+	}
+	cfg := map[string]any{"enabled": false, "path": "/anonymous", "totalSize": 100, "maxFileSize": 0, "retentionDays": 7}
+	set := func(on bool, p string) {
+		t.Helper()
+		cfg["enabled"], cfg["path"] = on, p
+		if c, b := admin.do("PUT", "/api/admin/anonymous", cfg); c != 200 {
+			t.Fatalf("enabled=%v path=%s: %d %v", on, p, c, b)
+		}
+	}
+	const folder = "/api/admin/anonymous/folder"
+
+	// Off: neither the settings, nor opening, nor choosing a location creates one.
+	admin.do("GET", "/api/admin/anonymous", nil)
+	if c, b := admin.do("POST", folder, nil); c != 404 || b["code"] != "ANONYMOUS_OFF" {
+		t.Fatalf("open while off: %d %v", c, b)
+	}
+	set(false, "/other")
+	set(false, "/anonymous")
+	if exists("anonymous") || exists("other") {
+		t.Fatal("folder created while off")
+	}
+
+	set(true, "/anonymous")
+	if !exists("anonymous") {
+		t.Fatal("no folder after switching on")
+	}
+
+	// Deleted while on: opening it from the settings brings it back.
+	remove := func() {
+		t.Helper()
+		if err := os.Remove(filepath.Join(e.data, "anonymous")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remove()
+	if c, _ := e.client().do("POST", folder, nil); c != 401 {
+		t.Fatalf("visitor opens the folder: %d", c)
+	}
+	if c, b := admin.do("POST", folder, nil); c != 200 || b["path"] != "/anonymous" || !exists("anonymous") {
+		t.Fatalf("open: %d %v", c, b)
+	}
+
+	// Deleted, then switched off from the settings page: it stays deleted.
+	remove()
+	admin.do("GET", "/api/admin/anonymous", nil)
+	set(false, "/anonymous")
+	admin.do("GET", "/api/admin/anonymous", nil)
+	if exists("anonymous") {
+		t.Fatal("folder came back by switching off")
+	}
+}

@@ -61,9 +61,10 @@ function show(i: SettingItem, v: number) { return meta[i.key].unit === 'MB' ? (v
 </script>
 
 <template>
-  <section class="max-w-2xl">
+  <section>
     <PageHeader :title="$t('nav.settings')" :subtitle="$t('settings.subtitle')" />
-    <div class="flex flex-col gap-3">
+    <!-- 标题栏通栏，与其他页面对齐；窄表单居中，两侧均匀留白 -->
+    <div class="mx-auto flex w-full max-w-2xl flex-col gap-3">
       <div v-for="i in items" :key="i.key" class="setting-row card p-4">
         <label :for="`setting-${i.key}`" class="font-medium">{{ label(i.key) }}</label>
         <p class="muted mt-0.5 text-xs">{{ help(i.key) }}</p>

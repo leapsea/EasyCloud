@@ -20,6 +20,8 @@ import AnonymousUpload from './AnonymousUpload.vue'
 import { ApiError, errorMessage } from '@/api/client'
 import type { FileEntry } from '@/api/files'
 import { formatSize, formatTime } from '@/components/format'
+import DataTable from '@/components/table/DataTable.vue'
+import { useTable } from '@/components/table/useTable'
 const { t } = useI18n()
 
 // Public page for visitors: no login, no app chrome.
@@ -35,6 +37,7 @@ const token = ref('')
 const dir = ref('/')
 const entries = ref<FileEntry[]>([])
 const loading = ref(false)
+const active = ref('') // the clicked folder; a double click (or Enter) opens it
 
 const msg = (e: unknown) => (e instanceof ApiError && e.code === 'NOT_FOUND' ? t('publicShare.notFound') : errorMessage(e))
 
@@ -65,6 +68,12 @@ const crumbs = computed(() => {
   const segs = dir.value.split('/').filter(Boolean)
   return [{ name: anonymous ? t('nav.anonymous') : meta.value?.name ?? '', path: '/' }, ...segs.map((s, i) => ({ name: s, path: '/' + segs.slice(0, i + 1).join('/') }))]
 })
+const table = useTable<FileEntry>('share-files', [
+  { key: 'name', label: 'files.col.name', value: (e) => e.name },
+  { key: 'size', label: 'files.col.size', width: 88, value: (e) => e.size },
+  { key: 'actions', width: 176, fixed: true },
+], { sort: { key: 'name', asc: true }, group: (e) => (e.isDir ? 0 : 1), flexMin: 76 })
+const rows = computed(() => table.sorted(entries.value))
 const gallery = computed(() => entries.value.filter((e) => e.thumb).length >= Math.max(1, entries.value.length / 2))
 
 // Online preview (shares without a download limit only): built-in players and
@@ -151,7 +160,7 @@ onMounted(loadMeta)
           </nav>
           <div v-if="gallery" class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
             <template v-for="e in entries" :key="e.path">
-              <button v-if="e.isDir" class="card flex aspect-square flex-col items-center justify-center gap-1 text-sm" @click="openDir(e.path)"><FileIcon :entry="e" :size="40" />{{ e.name }}</button>
+              <button v-if="e.isDir" class="card flex aspect-square touch-manipulation select-none flex-col items-center justify-center gap-1 text-sm" :class="active === e.path && 'ring-2 ring-brand-500'" :title="$t('picker.openHint')" @click="active = e.path" @dblclick="openDir(e.path)" @keydown.enter.prevent="openDir(e.path)"><FileIcon :entry="e" :size="40" />{{ e.name }}</button>
               <button v-else-if="kindOf(e.name, e.mime)" class="card group overflow-hidden text-left" @click="openFile(e)">
                 <img v-if="e.thumb" :src="shareApi.thumbUrl(id, e.path)" :alt="e.name" loading="lazy" class="aspect-square w-full object-cover" />
                 <span v-else class="flex aspect-square items-center justify-center text-4xl"><FileIcon :entry="e" :size="40" /></span>
@@ -164,17 +173,31 @@ onMounted(loadMeta)
               </a>
             </template>
           </div>
-          <div v-else class="card mt-3">
+          <div v-else class="card mt-3 overflow-x-auto">
             <p v-if="!loading && !entries.length" class="muted p-8 text-center text-sm">{{ $t('files.empty') }}</p>
-            <div v-for="e in entries" :key="e.path" class="flex items-center gap-3 border-b border-[var(--border)] px-4 py-2.5 text-sm last:border-0">
-              <FileIcon :entry="e" />
-              <button v-if="e.isDir" class="min-w-0 flex-1 truncate text-left hover:underline" @click="openDir(e.path)">{{ e.name }}</button>
-              <button v-else-if="kindOf(e.name, e.mime)" class="min-w-0 flex-1 truncate text-left hover:underline" @click="openFile(e)">{{ e.name }}</button>
-              <span v-else class="min-w-0 flex-1 truncate">{{ e.name }}</span>
-              <span class="muted text-xs tabular-nums">{{ e.isDir ? '' : formatSize(e.size) }}</span>
-              <button v-if="!e.isDir && kindOf(e.name, e.mime)" class="btn btn-sm" @click="openFile(e)"><Eye class="h-3.5 w-3.5" />{{ $t('publicShare.preview') }}</button>
-              <a v-if="!e.isDir" class="btn btn-sm" :href="shareApi.downloadUrl(id, e.path, token)">{{ $t('common.download') }}</a>
-            </div>
+            <DataTable v-if="entries.length" :table="table">
+              <tbody>
+                <tr
+                  v-for="e in rows" :key="e.path" class="border-b border-[var(--border)] last:border-0"
+                  :class="e.isDir && ['cursor-pointer touch-manipulation select-none', active === e.path ? 'bg-brand-50' : 'hover:bg-[var(--surface-muted)]']"
+                  @click="active = e.isDir ? e.path : ''" @dblclick="e.isDir && openDir(e.path)"
+                >
+                  <td class="py-2.5 pl-4 pr-2">
+                    <div class="flex items-center gap-3">
+                      <FileIcon :entry="e" />
+                      <button v-if="e.isDir" class="min-w-0 flex-1 truncate text-left" :title="$t('picker.openHint')" @keydown.enter.prevent="openDir(e.path)">{{ e.name }}</button>
+                      <button v-else-if="kindOf(e.name, e.mime)" class="min-w-0 flex-1 truncate text-left hover:underline" :title="e.name" @click="openFile(e)">{{ e.name }}</button>
+                      <span v-else class="min-w-0 flex-1 truncate" :title="e.name">{{ e.name }}</span>
+                    </div>
+                  </td>
+                  <td class="muted truncate px-2 text-center text-xs tabular-nums">{{ e.isDir ? '—' : formatSize(e.size) }}</td>
+                  <td class="px-3"><div class="flex justify-end gap-1.5">
+                    <button v-if="!e.isDir && kindOf(e.name, e.mime)" class="btn btn-sm" @click="openFile(e)"><Eye class="h-3.5 w-3.5" />{{ $t('publicShare.preview') }}</button>
+                    <a v-if="!e.isDir" class="btn btn-sm" :href="shareApi.downloadUrl(id, e.path, token)">{{ $t('common.download') }}</a>
+                  </div></td>
+                </tr>
+              </tbody>
+            </DataTable>
           </div>
         </template>
       </template>

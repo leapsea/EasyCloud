@@ -115,6 +115,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand-60
 
 /* Column resize handle: a thin hit area on a header cell's left edge. */
 .col-resizer { position: absolute; left: -0.6rem; top: -0.5rem; bottom: -0.5rem; width: .75rem; cursor: col-resize; z-index: 1; touch-action: none; }
+.col-resizer-end { left: auto; right: -0.6rem; }
 .col-resizer::after { content: ""; position: absolute; left: 50%; top: 25%; bottom: 25%; width: 1px; background: var(--border); transition: background-color .15s, top .15s, bottom .15s; }
 .col-header .col-resizer::after { background: transparent; }
 .col-header:hover .col-resizer::after { background: var(--border); }

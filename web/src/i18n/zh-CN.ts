@@ -464,6 +464,7 @@ export default {
     "location": "当前位置",
     "newName": "新文件夹名称",
     "noSub": "没有子目录",
+    "openHint": "双击进入",
     "tickedN": "已选 {n} 项",
     "up": "上级目录",
     "willSelect": "将选择："
@@ -844,6 +845,11 @@ export default {
     "title": "传输"
   },
   "trash": {
+    "col": {
+      "deleted": "删除时间",
+      "remaining": "剩余时间"
+    },
+    "daysLeft": "{n} 天",
     "emptied": "已清空 {n} 项",
     "empty": "清空回收站",
     "emptyDesc": "所有项目将被永久删除，无法恢复。",

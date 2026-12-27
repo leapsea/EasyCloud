@@ -135,7 +135,7 @@ func (s *Service) Update(ctx context.Context, by string, c Config) error {
 	}
 	// A newly chosen location is checked right away, not only when switched on.
 	if c.Enabled || !base.Equal(cur) {
-		if err := s.claim(ctx, by, base); err != nil {
+		if err := s.claim(ctx, by, base, c.Enabled); err != nil {
 			return err
 		}
 	}
@@ -178,11 +178,12 @@ func location(raw string) (pathguard.RelPath, error) {
 	return p, nil
 }
 
-// claim prepares the directory, creating it if needed. A folder that already
+// claim prepares the directory. A missing one is created only when the drive is
+// being switched on; while it is off, nothing appears on disk. A folder that already
 // holds files belongs to somebody: publishing it, and later expiring its
 // files, must not happen by accident. Only the current location counts as
 // ours, since a former one is private again and may have been put to other use.
-func (s *Service) claim(ctx context.Context, by string, base pathguard.RelPath) error {
+func (s *Service) claim(ctx context.Context, by string, base pathguard.RelPath, create bool) error {
 	owner, _, err := s.set.Store.Get(ctx, claimed)
 	if err != nil {
 		return err
@@ -195,6 +196,9 @@ func (s *Service) claim(ctx context.Context, by string, base pathguard.RelPath) 
 		p = path.Join(p, seg)
 		fi, err := s.root.Lstat(p)
 		if errors.Is(err, fs.ErrNotExist) {
+			if !create {
+				return nil // claimed when the drive is switched on
+			}
 			break
 		}
 		if err != nil {
@@ -378,7 +382,8 @@ func (s *Service) Admit(ctx context.Context, size, reserved int64, pending int) 
 	return nil
 }
 
-// Run recreates a missing directory and deletes expired files.
+// Run deletes expired files. It leaves a missing directory alone: that comes
+// back when somebody opens the drive.
 func (s *Service) Run(ctx context.Context) {
 	t := time.NewTicker(reapEvery)
 	defer t.Stop()
@@ -403,14 +408,8 @@ func (s *Service) Run(ctx context.Context) {
 // create them.
 func (s *Service) Reap(ctx context.Context, now time.Time) (int, error) {
 	c, err := s.Config(ctx)
-	if err != nil || !c.Enabled {
+	if err != nil || !c.Enabled || c.RetentionDays == 0 {
 		return 0, err
-	}
-	if err := s.Ensure(ctx); err != nil {
-		return 0, err
-	}
-	if c.RetentionDays == 0 {
-		return 0, nil
 	}
 	cut := now.Add(-time.Duration(c.RetentionDays) * 24 * time.Hour)
 	var expired []string

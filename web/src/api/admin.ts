@@ -41,7 +41,7 @@ export const adminApi = {
   createGrant: (g: { subjectType: string; subjectId: string; path: string; perm: string }) => request<Grant>('POST', '/api/admin/grants', g),
   deleteGrant: (id: string) => request<void>('DELETE', `/api/admin/grants/${id}`),
 
-  audit: (f: { userId?: string; action?: string; path?: string; before?: number }) => {
+  audit: (f: { userId?: string; action?: string; path?: string; before?: number; sort?: string; order?: string; offset?: number }) => {
     const p: Record<string, string> = { limit: '100' }
     for (const [k, v] of Object.entries(f)) if (v) p[k] = String(v)
     return request<{ items: AuditEntry[] }>('GET', `/api/admin/audit?${qs(p)}`)
