@@ -11,11 +11,13 @@ export interface FileDetails extends FileEntry { createdAt?: string; media?: Med
 /** 转码前的源片参数；copyVideo / copyAudio 表示默认选项下可原样保留。 */
 export interface MediaSourceInfo {
   container: string; duration: number; width: number; height: number; fps: number
-  videoCodec: string; pixFmt: string; videoBitrate: number; hdr: boolean; audioCodec?: string; audioBitrate?: number
+  videoCodec: string; pixFmt: string; videoBitrate: number; hdr: boolean; audioCodec?: string; audioBitrate?: number; audioTracks?: Track[]
 }
+export interface Track { index: number; codec: string; language?: string; title?: string; channels?: number; default?: boolean; forced?: boolean; text?: boolean }
+export interface Tracks { audio: Track[]; subtitles: Track[] }
 export interface TranscodeInfo { source: MediaSourceInfo; copyVideo: boolean; copyAudio: boolean }
 /** 0 或省略表示与源片相同；码率单位 bit/s。 */
-export interface TranscodeOptions { height?: number; videoBitrate?: number; fps?: number; audioBitrate?: number }
+export interface TranscodeOptions { height?: number; videoBitrate?: number; fps?: number; audioBitrate?: number; audioTracks?: number[] }
 export interface Listing { path: string; access: Access; entries: FileEntry[] }
 export interface SearchHit extends FileEntry { width?: number; height?: number }
 export interface TrashItem { id: string; originPath: string; isDir: boolean; size: number; deletedAt: string; expireAt: string }
@@ -42,7 +44,11 @@ export const filesApi = {
   playback: (path: string) => request<{ fixed: boolean; reasons: string[] }>('GET', `/api/files/playback?${qs({ path })}`),
   transcodeInfo: (path: string) => request<TranscodeInfo>('GET', `/api/files/transcode?${qs({ path })}`),
   // Live-transcoded multi-bitrate playlist; client keeps two tabs on the same video apart.
-  hlsUrl: (path: string, client: string) => `/api/files/hls?${qs({ path, client })}`,
+  hlsUrl: (path: string, client: string, audio?: number) =>
+    `/api/files/hls?${qs(audio === undefined ? { path, client } : { path, client, audio: String(audio) })}`,
+  // 音轨与字幕轨；字幕由服务器提取为 WebVTT。
+  tracks: (path: string) => request<Tracks>('GET', `/api/files/tracks?${qs({ path })}`),
+  subtitleUrl: (path: string, track: number) => `/api/files/subtitle?${qs({ path, track: String(track) })}`,
   category: (kind: string, o: { type?: string; sort?: string; order?: string; offset?: number; limit?: number }) =>
     request<{ items: FileEntry[]; total: number; videoFrames?: boolean }>('GET', `/api/files/category?${qs({ kind, ...(o.type ? { type: o.type } : {}), sort: o.sort ?? 'mtime', order: o.order ?? 'desc', offset: String(o.offset ?? 0), limit: String(o.limit ?? 100) })}`),
   details: (path: string) => request<FileDetails>('GET', `/api/files/details?${qs({ path })}`),

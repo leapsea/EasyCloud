@@ -186,6 +186,7 @@ export default {
     "saved": "已保存"
   },
   "dashboard": {
+    "minutes": "{n} 分钟",
     "cpu": "CPU（{n} 核）",
     "dataRoot": "数据根",
     "database": "数据库",
@@ -470,6 +471,14 @@ export default {
     "willSelect": "将选择："
   },
   "player": {
+    "audioFallback": "无法转码英语音轨",
+    "audioFallbackD": "已改为播放第一条音轨",
+    "audioTrack": "音轨",
+    "audioTrackHint": "浏览器只能直接播放第一条音轨，其他音轨由服务器实时转码",
+    "subtitles": "字幕",
+    "subtitlesOff": "关闭",
+    "subtitlesFailed": "字幕加载失败",
+    "subtitlesGraphic": "另有 {n} 条图形字幕，无法显示",
     "addToPlaylist": "添加到播放列表",
     "addedN": "已添加 {n} 项到播放列表",
     "alreadyAdded": "已在播放列表中",
@@ -1011,6 +1020,7 @@ export default {
     "truncated": "条目过多，只显示前 10000 项"
   },
   "transcode": {
+    "audioTracks": "保留的音轨",
     "menu": "转码为 MP4",
     "title": "转码为 MP4",
     "nVideos": "已选 {n} 个视频，使用相同的参数",

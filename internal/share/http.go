@@ -5,6 +5,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -27,7 +28,18 @@ type HTTP struct {
 	audit   *audit.Recorder
 	log     *slog.Logger
 	viewers func() any // enabled viewer plugins, offered to visitors for previews
+
+	subtitles Subtitles // nil: not offered
 }
+
+// Subtitles reads the tracks of an already authorized video (see internal/media/hls).
+type Subtitles interface {
+	WriteTracks(w http.ResponseWriter, r *http.Request, f *os.File) error
+	WriteSubtitle(w http.ResponseWriter, r *http.Request, name string, f *os.File) error
+}
+
+// SetSubtitles enables subtitles for previewed videos.
+func (h *HTTP) SetSubtitles(s Subtitles) { h.subtitles = s }
 
 // SetViewers supplies the viewer plugins a visitor may preview files with.
 func (h *HTTP) SetViewers(f func() any) { h.viewers = f }
@@ -113,6 +125,8 @@ func (h *HTTP) MountPublic(r chi.Router) {
 		s.Post("/token", httpx.Handler(h.previewToken).With(h.log))
 		s.Get("/zip", httpx.Handler(h.zip).With(h.log))
 		s.Get("/thumb", httpx.Handler(h.thumb).With(h.log))
+		s.Get("/tracks", httpx.Handler(h.tracks).With(h.log))
+		s.Get("/subtitle", httpx.Handler(h.subtitle).With(h.log))
 	})
 }
 
@@ -297,6 +311,48 @@ func (h *HTTP) download(w http.ResponseWriter, r *http.Request) error {
 	}
 	http.ServeContent(w, r, e.Name, e.ModTime, f)
 	return nil
+}
+
+// previewFile opens one file of a share for online preview. Like every preview
+// it is refused where a download limit applies.
+func (h *HTTP) previewFile(r *http.Request) (*os.File, string, error) {
+	a, err := h.open(r)
+	if err != nil {
+		return nil, "", err
+	}
+	if !previewAllowed(a) {
+		return nil, "", ErrNoPreview
+	}
+	if h.subtitles == nil {
+		return nil, "", errs.ErrNotFound
+	}
+	p, err := a.Within(r.URL.Query().Get("path"))
+	if err != nil {
+		return nil, "", err
+	}
+	f, e, err := h.svc.files.Open(r.Context(), a.Subject(), p)
+	if err != nil {
+		return nil, "", err
+	}
+	return f, e.Path, nil
+}
+
+func (h *HTTP) tracks(w http.ResponseWriter, r *http.Request) error {
+	f, _, err := h.previewFile(r)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return h.subtitles.WriteTracks(w, r, f)
+}
+
+func (h *HTTP) subtitle(w http.ResponseWriter, r *http.Request) error {
+	f, name, err := h.previewFile(r)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return h.subtitles.WriteSubtitle(w, r, name, f)
 }
 
 // previewToken issues a short-lived capability URL (/api/raw/...) for one file

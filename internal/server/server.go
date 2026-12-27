@@ -192,10 +192,12 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		signer, func() any { return plugins.Viewers() }, rec, log)
 	stream := hls.New(filepath.Join(cfg.Paths.AppData, "hls"), log)
 	s.closers = append(s.closers, stream.Close)
+	anonHTTP.SetSubtitles(stream)
 	dav := webdav.NewService(db, root, stream)
 	files.AddObserver(dav)
 	shareHTTP := share.NewHTTP(shares, signer, thumbs, rec, log)
 	shareHTTP.SetViewers(func() any { return plugins.Viewers() })
+	shareHTTP.SetSubtitles(stream)
 	tasks := transfer.NewTaskManager(db, files,
 		func(ctx context.Context, uid string) (pathguard.Subject, bool) {
 			u, err := ids.GetUser(ctx, uid)

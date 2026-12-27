@@ -33,13 +33,14 @@ const (
 )
 
 type HTTP struct {
-	svc     *Service
-	files   *storageapp.FileService // authorizes with Service.Guard, not with the app's grants
-	thumbs  *thumb.Service          // likewise
-	signer  *filetoken.Signer
-	viewers func() any
-	audit   *audit.Recorder
-	log     *slog.Logger
+	subtitles Subtitles // nil: not offered
+	svc       *Service
+	files     *storageapp.FileService // authorizes with Service.Guard, not with the app's grants
+	thumbs    *thumb.Service          // likewise
+	signer    *filetoken.Signer
+	viewers   func() any
+	audit     *audit.Recorder
+	log       *slog.Logger
 }
 
 // NewHTTP takes files and thumbs that were built with svc.Guard().
@@ -56,6 +57,8 @@ func (h *HTTP) MountPublic(r chi.Router, upload http.Handler) {
 		p.Get("/download", httpx.Handler(h.download).With(h.log))
 		p.Get("/zip", httpx.Handler(h.zip).With(h.log))
 		p.Get("/thumb", httpx.Handler(h.thumb).With(h.log))
+		p.Get("/tracks", httpx.Handler(h.tracks).With(h.log))
+		p.Get("/subtitle", httpx.Handler(h.subtitle).With(h.log))
 		p.Post("/token", httpx.Handler(h.token).With(h.log))
 		p.Get("/raw/{token}/*", httpx.Handler(h.raw).With(h.log))
 		p.Handle("/upload", upload)
@@ -167,6 +170,48 @@ func (h *HTTP) download(w http.ResponseWriter, r *http.Request) error {
 	}
 	serve(w, r, f, e, disp)
 	return nil
+}
+
+// Subtitles reads the tracks of an already authorized video (see internal/media/hls).
+type Subtitles interface {
+	WriteTracks(w http.ResponseWriter, r *http.Request, f *os.File) error
+	WriteSubtitle(w http.ResponseWriter, r *http.Request, name string, f *os.File) error
+}
+
+// SetSubtitles enables subtitles for previewed videos.
+func (h *HTTP) SetSubtitles(s Subtitles) { h.subtitles = s }
+
+func (h *HTTP) video(r *http.Request) (*os.File, string, error) {
+	if h.subtitles == nil {
+		return nil, "", errs.ErrNotFound
+	}
+	p, err := h.svc.Path(r.Context(), r.URL.Query().Get("path"))
+	if err != nil {
+		return nil, "", err
+	}
+	f, e, err := h.files.Open(r.Context(), Visitor, p)
+	if err != nil {
+		return nil, "", err
+	}
+	return f, e.Path, nil
+}
+
+func (h *HTTP) tracks(w http.ResponseWriter, r *http.Request) error {
+	f, _, err := h.video(r)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return h.subtitles.WriteTracks(w, r, f)
+}
+
+func (h *HTTP) subtitle(w http.ResponseWriter, r *http.Request) error {
+	f, name, err := h.video(r)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return h.subtitles.WriteSubtitle(w, r, name, f)
 }
 
 // serve sends untrusted content: the CSP sandbox keeps an uploaded HTML or SVG

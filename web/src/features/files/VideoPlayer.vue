@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  Airplay, Cast, Copy, Download, FileVideo, Keyboard, LoaderCircle, FileCog, Maximize, Maximize2, Minimize, Minus, PictureInPicture2,
+  AudioLines, Airplay, Captions, Cast, Copy, Download, FileVideo, Keyboard, LoaderCircle, FileCog, Maximize, Maximize2, Minimize, Minus, PictureInPicture2,
   Check, ListVideo, Pause, Play, Repeat, RotateCcw, Save, SkipBack, SkipForward, Square, TriangleAlert, Volume1, Volume2, VolumeX, X,
 } from 'lucide-vue-next'
 import type { FileEntry } from '@/api/files'
@@ -16,6 +16,7 @@ import { useTasks } from '@/stores/tasks'
 import { useToast } from '@/stores/toast'
 import { useMiniDrag } from './miniDrag'
 import { useSeek } from './seek'
+import { preferredAudio, trackLabel, useSubtitles } from './useSubtitles'
 import PlaylistPanel from './PlaylistPanel.vue'
 
 // Video viewer. The picture fills the window; the title bar and the control bar
@@ -39,17 +40,74 @@ async function choose(path: string) {
   const seq = ++probeSeq
   probing.value = true; src.value = ''; fixes.value = []
   stopLive(); canLive.value = false
+  audio.value = undefined; resumeAt = undefined; directOk = false; autoAudio = false
   const { playback, live: transcoder } = mediaSource.value
   // Either analysis may be unavailable (no ffmpeg, a public share): play the original then.
-  const [fix, info] = await Promise.all([playback?.(path).catch(() => null), transcoder?.info(path).catch(() => null)])
+  const [fix, info] = await Promise.all([playback?.(path).catch(() => null), transcoder?.info(path).catch(() => null), subtitles.ready()])
   if (seq !== probeSeq) return
   canLive.value = !!info
-  if (info && !decodable(info.source)) { probing.value = false; live.value = true; return }
+  directOk = !info || decodable(info.source)
+  if (info && !directOk) { probing.value = false; live.value = true; return }
   const fixed = !!fix?.fixed
   fixes.value = fix?.reasons ?? []
+  // 默认音轨（英语）不在第一条时，原文件放出来的是别的语言，改由服务器转码。
+  const want = preferredAudio(audioTracks.value)
+  if (info && want > 0) {
+    audio.value = audioTracks.value[want].index
+    autoAudio = true
+    probing.value = false; live.value = true
+    return
+  }
   src.value = fixed && mediaSource.value.streamUrl ? mediaSource.value.streamUrl(path) : mediaSource.value.url(path, true)
   probing.value = false
 }
+// 自动选的音轨转不出来（名额占满等）时退回原文件，宁可语言不对也要能播放。
+function fallBack(): boolean {
+  const path = props.entry?.path
+  if (!autoAudio || !directOk || !path) return false
+  autoAudio = false
+  resumeAt = current.value || undefined
+  stopLive()
+  audio.value = undefined
+  error.value = ''; waiting.value = true
+  src.value = fixes.value.length && mediaSource.value.streamUrl ? mediaSource.value.streamUrl(path) : mediaSource.value.url(path, true)
+  toast.info(t('player.audioFallback'), t('player.audioFallbackD'))
+  return true
+}
+
+// ---------- audio tracks ----------
+// 浏览器只播放第一条音轨且无法切换，选其他音轨时改用实时转码（只在能转码的场合提供）。
+const audio = ref<number>() // 选中的流序号；undefined 表示第一条
+let directOk = false // 原文件能否直接播放
+let autoAudio = false // 当前的实时转码是为默认音轨自动开启的
+let resumeAt: number | undefined // 切换音轨后接着放的位置
+function setAudio(i: number) {
+  menu.value = ''
+  // 只有第一条音轨能直接播放原文件，其余都要指定给转码器。
+  const next = i === 0 && directOk ? undefined : audioTracks.value[i].index
+  const path = props.entry?.path
+  if (i === audioAt.value || !path) return
+  autoAudio = false // 手动选择的音轨失败时如实报错
+  resumeAt = current.value
+  savePosition()
+  stopLive()
+  audio.value = next
+  error.value = ''; waiting.value = true; src.value = ''
+  if (next === undefined && directOk) {
+    const fixed = !!fixes.value.length && !!mediaSource.value.streamUrl
+    src.value = fixed ? mediaSource.value.streamUrl!(path) : mediaSource.value.url(path, true)
+  } else live.value = true
+  flash(trackLabel(audioTracks.value[i], i))
+}
+// 正在播放的音轨：未指定时，直接播放是第一条，实时转码是服务器的默认（英语优先）。
+const audioAt = computed(() => {
+  if (audio.value !== undefined) return Math.max(0, audioTracks.value.findIndex((a) => a.index === audio.value))
+  return live.value ? preferredAudio(audioTracks.value) : 0
+})
+
+// ---------- subtitles ----------
+const subtitles = useSubtitles(() => props.entry?.path ?? '', { remember: true })
+const audioTracks = computed(() => subtitles.audio.value)
 
 // ---------- live transcoding ----------
 // Codecs this browser cannot decode (HEVC, DTS, ...) and containers it rejects
@@ -70,14 +128,14 @@ function stopLive() {
 async function startLive(v: HTMLVideoElement, path: string) {
   const seq = ++liveSeq
   try {
-    const p = await attachLive(v, mediaSource.value.live!.url(path), {
-      start: positions()[mediaSource.value.key + path] ?? 0, prefer: preferred.value,
+    const p = await attachLive(v, mediaSource.value.live!.url(path, audio.value), {
+      start: resumeAt ?? positions()[mediaSource.value.key + path] ?? 0, prefer: preferred.value,
       onLevels: (l, at) => { if (seq === liveSeq) { levels.value = l; quality.value = at } },
-      onError: (e) => { if (seq === liveSeq) { error.value = e; waiting.value = false } },
+      onError: (e) => { if (seq === liveSeq && !fallBack()) { error.value = e; waiting.value = false } },
     })
     if (seq === liveSeq) livePlayer = p
     else p.destroy()
-  } catch { if (seq === liveSeq) { error.value = 'network'; waiting.value = false } } // the player chunk did not load
+  } catch { if (seq === liveSeq && !fallBack()) { error.value = 'network'; waiting.value = false } } // the player chunk did not load
 }
 const levelName = (id: number) => (id === 1440 ? '2K' : `${id}p`)
 function setQuality(id: number) {
@@ -212,7 +270,8 @@ function onLoaded() {
   v.volume = volume.value
   v.muted = muted.value
   v.playbackRate = rate.value
-  const at = props.entry ? positions()[mediaSource.value.key + props.entry.path] : undefined
+  const at = resumeAt ?? (props.entry ? positions()[mediaSource.value.key + props.entry.path] : undefined)
+  resumeAt = undefined
   if (at && at < duration.value - 10) {
     v.currentTime = at
     flash(t('player.resumed', { t: fmt(at) }))
@@ -268,6 +327,7 @@ function onError() {
     live.value = true // a fresh <video> (see its key) is attached to the transcoder
     return
   }
+  if (live.value && fallBack()) return // 系统播放器（iPhone）的错误只在这里出现
   error.value = code === MediaError.MEDIA_ERR_NETWORK ? 'network' : 'codec'
   waiting.value = false
 }
@@ -387,7 +447,7 @@ function cast() {
 // ---------- auto-hiding chrome ----------
 const hovering = ref(false)
 const idle = ref(false)
-const menu = ref<'' | 'quality' | 'speed' | 'keys' | 'list'>('')
+const menu = ref<'' | 'quality' | 'speed' | 'keys' | 'list' | 'audio' | 'subtitle'>('')
 const dragging = ref(false)
 // Keyboard use also reveals the bars (e.g. to see where a seek landed), but only
 // until the next idle timeout, so a pointer outside the player still means clean.
@@ -555,14 +615,21 @@ const icon = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-
             @pointermove="onPointerMove" @pointerdown="onPointerDown" @pointerleave="onPointerLeave" @keydown="onKey"
           >
             <video
-              v-if="entry && (src || live)" ref="video" :key="entry.path + (live ? '#live' : '')" :src="live ? undefined : src" :loop="player.loopOne" playsinline preload="metadata"
-              class="absolute inset-0 h-full w-full object-contain"
+              v-if="entry && (src || live)" ref="video" :key="entry.path + (live ? '#live' + (audio ?? '') : '')" :src="live ? undefined : src" :loop="player.loopOne" playsinline preload="metadata"
+              class="absolute inset-0 h-full w-full object-contain" :class="chrome && !mini && 'vp-cues-up'"
               @click="onStageClick" @dblclick="onDblClick"
               @loadedmetadata="onLoaded" @durationchange="duration = video?.duration || 0" @timeupdate="onTime" @progress="onProgress"
               @play="paused = false; ended = false" @pause="paused = true; savePosition()" @playing="waiting = false"
               @seeked="seeker.settled" @waiting="waiting = true" @canplay="waiting = false" @ended="onEnded"
               @volumechange="onVolume" @error="onError"
-            />
+            >
+              <!-- 只挂载选中的字幕：服务器首次提取要读完整个文件。 -->
+              <track
+                v-if="subtitles.current.value" :key="subtitles.current.value.index" :ref="subtitles.attach" kind="subtitles"
+                :src="subtitles.url(subtitles.current.value.index)" :srclang="subtitles.current.value.language" default
+                @load="subtitles.loaded" @error="subtitles.failed"
+              />
+            </video>
             <!-- Autoplay had to start muted (browser policy): one click restores sound. -->
             <button
               v-if="autoMuted && !mini"
@@ -703,6 +770,39 @@ const icon = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-
                       >{{ levelName(l.id) }}</button>
                     </div>
                   </div>
+                  <div v-if="canLive && audioTracks.length > 1" class="relative">
+                    <button
+                      :class="[icon, menu === 'audio' && 'bg-white/15', audio !== undefined && '!text-brand-300']"
+                      :title="$t('player.audioTrack')" :aria-label="$t('player.audioTrack')" :aria-expanded="menu === 'audio'" @click.stop="menu = menu === 'audio' ? '' : 'audio'"
+                    ><AudioLines class="h-5 w-5" /></button>
+                    <div v-if="menu === 'audio'" class="absolute bottom-11 left-1/2 z-10 max-h-64 w-56 -translate-x-1/2 overflow-y-auto rounded-xl bg-neutral-900/90 py-1.5 text-[13px] shadow-xl ring-1 ring-white/10 backdrop-blur-md" role="menu" @click.stop>
+                      <button
+                        v-for="(a, i) in audioTracks" :key="a.index" role="menuitemradio" :aria-checked="i === audioAt"
+                        class="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-white/10" :class="i === audioAt && 'font-semibold text-brand-300'" @click="setAudio(i)"
+                      ><span class="min-w-0 flex-1 truncate">{{ trackLabel(a, i) }}</span><span class="shrink-0 text-[11px] text-white/50">{{ a.codec.toUpperCase() }}</span></button>
+                      <p class="px-3 pt-1 text-[11px] leading-4 text-white/50">{{ $t('player.audioTrackHint') }}</p>
+                    </div>
+                  </div>
+                  <div v-if="subtitles.list.value.length || subtitles.graphic.value" class="relative">
+                    <button
+                      :class="[icon, menu === 'subtitle' && 'bg-white/15', subtitles.current.value && '!text-brand-300']"
+                      :title="$t('player.subtitles')" :aria-label="$t('player.subtitles')" :aria-expanded="menu === 'subtitle'" @click.stop="menu = menu === 'subtitle' ? '' : 'subtitle'"
+                    >
+                      <LoaderCircle v-if="subtitles.loading.value" class="h-5 w-5 animate-spin" /><Captions v-else class="h-5 w-5" />
+                    </button>
+                    <div v-if="menu === 'subtitle'" class="absolute bottom-11 left-1/2 z-10 max-h-64 w-56 -translate-x-1/2 overflow-y-auto rounded-xl bg-neutral-900/90 py-1.5 text-[13px] shadow-xl ring-1 ring-white/10 backdrop-blur-md" role="menu" @click.stop>
+                      <button
+                        role="menuitemradio" :aria-checked="!subtitles.current.value"
+                        class="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-white/10" :class="!subtitles.current.value && 'font-semibold text-brand-300'" @click="subtitles.choose(undefined); menu = ''"
+                      >{{ $t('player.subtitlesOff') }}</button>
+                      <button
+                        v-for="(s, i) in subtitles.list.value" :key="s.index" role="menuitemradio" :aria-checked="s.index === subtitles.selected.value"
+                        class="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-white/10" :class="s.index === subtitles.selected.value && 'font-semibold text-brand-300'" @click="subtitles.choose(s.index); menu = ''"
+                      ><span class="min-w-0 flex-1 truncate">{{ trackLabel(s, i) }}</span></button>
+                      <p v-if="subtitles.error.value" class="px-3 pt-1 text-[11px] leading-4 text-amber-300">{{ $t('player.subtitlesFailed') }}</p>
+                      <p v-if="subtitles.graphic.value" class="px-3 pt-1 text-[11px] leading-4 text-white/50">{{ $t('player.subtitlesGraphic', { n: subtitles.graphic.value }) }}</p>
+                    </div>
+                  </div>
                   <div class="relative">
                     <button
                       class="flex h-9 min-w-12 items-center justify-center rounded-md px-2 text-[13px] font-medium tabular-nums text-white/90 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
@@ -769,4 +869,6 @@ const icon = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-
 @media (prefers-reduced-motion: reduce) {
   .vp-overlay, .vp-content { animation: none; }
 }
+/* 控制栏显示时把字幕抬到它上方（Firefox 不支持该伪元素，保持默认位置）。 */
+.vp-cues-up::-webkit-media-text-track-container { transform: translateY(-4.5rem); }
 </style>

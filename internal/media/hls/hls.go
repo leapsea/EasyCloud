@@ -4,6 +4,7 @@
 package hls
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,6 +42,8 @@ const (
 var (
 	// ErrUnavailable 表示服务器上没有可用的 ffmpeg。
 	ErrUnavailable = errors.New("ffmpeg with libx264 is not available")
+	// ErrNoAudio 表示指定的流不是音轨。
+	ErrNoAudio = errors.New("no such audio track")
 	// ErrBusy 表示并发转码或会话数已达上限。
 	ErrBusy = errors.New("too many concurrent transcodes")
 )
@@ -49,6 +53,12 @@ type Source struct {
 	Key string // 同一客户端反复打开同一视频时复用会话
 	// Owner 非空时表示同一时刻只会播放一个视频的播放器：打开下一个就结束上一个，立即让出名额。
 	Owner string
+	// Rich 为真时分片带上全部音轨，主列表列出文本字幕，由播放器自己切换（WebDAV）。
+	Rich bool
+	// Audio 非空时只转这一条音轨（流序号）；否则取默认音轨（见 PreferredAudio）。
+	Audio *int
+	// Name 标识原文件，作为字幕缓存键。
+	Name string
 	// Open 重新打开原文件。每次请求都会调用 Allowed，授权撤销后地址立即失效。
 	Open    func(ctx context.Context) (*os.File, error)
 	Allowed func(ctx context.Context) bool
@@ -64,6 +74,7 @@ type Service struct {
 
 	group    singleflight.Group
 	jobs     chan struct{} // 并发转码名额
+	subJobs  chan struct{} // 并发字幕提取名额
 	mu       sync.Mutex
 	sessions map[string]*session // id -> 会话
 	byKey    map[string]*session
@@ -87,7 +98,7 @@ type session struct {
 // New 创建服务。dir 只存放临时分片，启动时清空。
 func New(dir string, log *slog.Logger) *Service {
 	_ = os.RemoveAll(dir)
-	s := &Service{dir: dir, log: log, jobs: make(chan struct{}, maxJobs), sessions: map[string]*session{}, byKey: map[string]*session{}, stop: make(chan struct{})}
+	s := &Service{dir: dir, log: log, jobs: make(chan struct{}, maxJobs), subJobs: make(chan struct{}, maxSubtitleJobs), sessions: map[string]*session{}, byKey: map[string]*session{}, stop: make(chan struct{})}
 	go s.janitor()
 	return s
 }
@@ -176,6 +187,24 @@ func (s *Service) create(ctx context.Context, src Source) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
+	t, err := probeTracks(ctx, s.ffprobe, f)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case src.Audio != nil:
+		i := slices.IndexFunc(t.Audio, func(a Track) bool { return a.Index == *src.Audio })
+		if i < 0 {
+			return nil, ErrNoAudio
+		}
+		m.tracks = Tracks{Audio: t.Audio[i : i+1]}
+		m.audio = true
+	case src.Rich:
+		m.tracks = richTracks(t)
+	case len(t.Audio) > 0: // 只转默认音轨
+		i := PreferredAudio(t.Audio)
+		m.tracks = Tracks{Audio: t.Audio[i : i+1]}
+	}
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
 		return nil, err
@@ -215,6 +244,11 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.drop(ss)
 		}
 		http.NotFound(w, r)
+		return
+	}
+	if index, ok := subtitleRendition(parts[1]); ok && ss.media.hasSubtitle(index) {
+		ss.touch()
+		s.serveSubtitle(w, r, ss, index, parts[2])
 		return
 	}
 	var v *Variant
@@ -428,6 +462,7 @@ func (s *Service) sweep(now time.Time) {
 			s.log.Error("hls cleanup panicked", "err", e)
 		}
 	}()
+	s.sweepSubtitles(now)
 	s.mu.Lock()
 	all := make([]*session, 0, len(s.sessions))
 	for _, ss := range s.sessions {
@@ -451,4 +486,64 @@ func (s *Service) sweep(now time.Time) {
 			ss.stopJob()
 		}
 	}
+}
+
+// 分片里最多带的音轨数，避免异常文件拖垮转码。
+const maxAudioTracks = 8
+
+// richTracks 保留能放进自适应播放列表的轨道。
+func richTracks(t Tracks) Tracks {
+	audio := PreferredFirst(t.Audio) // 多数播放器默认播第一条
+	out := Tracks{Audio: audio[:min(len(audio), maxAudioTracks)]}
+	for _, s := range t.Subtitles {
+		if s.Text {
+			out.Subtitles = append(out.Subtitles, s)
+		}
+	}
+	return out
+}
+
+func subtitleRendition(id string) (int, bool) {
+	num, ok := strings.CutPrefix(id, "sub")
+	index, err := strconv.Atoi(num)
+	return index, ok && err == nil
+}
+
+func (m source) hasSubtitle(index int) bool {
+	for _, t := range m.tracks.Subtitles {
+		if t.Index == index {
+			return true
+		}
+	}
+	return false
+}
+
+// serveSubtitle 提供单个字幕轨的播放列表和整片的 WebVTT。
+func (s *Service) serveSubtitle(w http.ResponseWriter, r *http.Request, ss *session, index int, file string) {
+	switch file {
+	case "index.m3u8":
+		ServePlaylist(w, r, subtitlePlaylist(ss.media))
+	case "s.vtt":
+		f, err := ss.src.Open(r.Context())
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
+		b, err := s.Subtitle(r.Context(), ss.src.Name, f, index)
+		if err != nil {
+			s.log.Warn("hls subtitle failed", "track", index, "err", err)
+			http.Error(w, "subtitle failed", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", vttType)
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(withTimestampMap(b)))
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// withTimestampMap 让字幕时间与分片对齐：分片时间戳整体后移了 tsOffset 秒（90kHz 时钟）。
+func withTimestampMap(vtt []byte) []byte {
+	return bytes.Replace(vtt, []byte("WEBVTT"), []byte(fmt.Sprintf("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:%d,LOCAL:00:00:00.000", tsOffset*90000)), 1)
 }

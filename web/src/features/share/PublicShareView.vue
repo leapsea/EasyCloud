@@ -87,6 +87,8 @@ mediaSource.value = {
   key: `s:${id}:`,
   url: (p, inline) => (inline ? previewUrl(p) : shareApi.downloadUrl(id, p, token.value)),
   list: async (d) => (await shareApi.list(id, d)).entries,
+  // 访客可以看字幕；切换音轨需要实时转码，不向匿名访客开放。
+  tracks: { list: (p) => shareApi.tracks(id, p, token.value), subtitleUrl: (p, track) => shareApi.subtitleUrl(id, p, track, token.value) },
 }
 onBeforeUnmount(() => { mediaSource.value = appSource; clearTimeout(refreshing) })
 const preview = ref<{ entry: FileEntry; kind: Exclude<PreviewKind, 'plugin'> } | null>(null)
@@ -148,7 +150,7 @@ onMounted(loadMeta)
         </div>
 
         <div v-if="single && singleKind && singleKind !== 'plugin'" class="mt-4" :class="singleKind === 'audio' ? '' : 'card p-2'">
-          <ShareMedia :kind="singleKind" :url="previewUrl('/')" :name="single.name" :size="single.size" :mime="single.mime" />
+          <ShareMedia :kind="singleKind" :url="previewUrl('/')" path="/" :name="single.name" :size="single.size" :mime="single.mime" />
         </div>
 
         <template v-if="meta.isDir">
@@ -203,7 +205,7 @@ onMounted(loadMeta)
       </template>
     </div>
     <Modal v-model:open="previewOpen" :title="preview?.entry.name ?? ''" wide>
-      <ShareMedia v-if="preview" :key="preview.entry.path" :kind="preview.kind" :url="previewUrl(preview.entry.path)" :name="preview.entry.name" :size="preview.entry.size" :mime="preview.entry.mime" />
+      <ShareMedia v-if="preview" :key="preview.entry.path" :kind="preview.kind" :url="previewUrl(preview.entry.path)" :path="preview.entry.path" :name="preview.entry.name" :size="preview.entry.size" :mime="preview.entry.mime" />
       <template #footer>
         <a v-if="preview" class="btn" :href="shareApi.downloadUrl(id, preview.entry.path, token)"><Download class="h-4 w-4" />{{ $t('common.download') }}</a>
         <button class="btn btn-primary" @click="preview = null">{{ $t('common.close') }}</button>

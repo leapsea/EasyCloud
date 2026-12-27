@@ -135,7 +135,10 @@ func transcodeArgs(m source, v Variant, n int, tonemap bool) []string {
 	args = append(args,
 		"-ss", fmt.Sprintf("%.6f", at), "-i", "/dev/fd/3",
 		"-t", fmt.Sprintf("%.6f", max(0.1, m.duration-at)),
-		"-map", "0:V:0", "-map", "0:a:0?", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
+		"-map", "0:V:0")
+	args = append(args, audioMaps(m)...)
+	// 固定只取第一条音轨的写法：args = append(args, "-map", "0:a:0?")
+	args = append(args, "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
 		"-vf", strings.Join(vf, ","),
 		"-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-crf", "23",
 		"-maxrate", strconv.Itoa(v.maxrate), "-bufsize", strconv.Itoa(v.maxrate*2),
@@ -243,4 +246,30 @@ func (j *job) failure() error {
 func (j *job) kill() {
 	_ = j.cmd.Process.Kill()
 	<-j.done
+}
+
+// audioMaps 默认只取第一条音轨；带全部音轨时保留语言标记，播放器才能区分。
+func audioMaps(m source) []string {
+	if len(m.tracks.Audio) == 0 {
+		return []string{"-map", "0:a:0?"}
+	}
+	var out []string
+	for i, a := range m.tracks.Audio {
+		out = append(out, "-map", "0:"+strconv.Itoa(a.Index))
+		if a.Language != "" {
+			out = append(out, fmt.Sprintf("-metadata:s:a:%d", i), "language="+iso639_2(a.Language))
+		}
+	}
+	return out
+}
+
+// iso639_2：MPEG-TS 的语言描述符只接受三字母代码。
+func iso639_2(lang string) string {
+	best := lang
+	for three, two := range languages {
+		if two == lang && (best == lang || three < best) {
+			best = three
+		}
+	}
+	return best
 }

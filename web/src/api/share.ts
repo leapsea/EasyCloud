@@ -1,3 +1,4 @@
+import type { Tracks } from './files'
 import { request, qs } from './client'
 import type { FileEntry } from './files'
 import type { ViewerPlugin } from './plugins'
@@ -33,6 +34,9 @@ export const shareApi = {
   downloadUrl: (id: string, path: string, token?: string) => `${base(id)}/download?${qs(token ? { path, token } : { path })}`,
   zipUrl: (id: string, path: string, token?: string) => `${base(id)}/zip?${qs(token ? { path, token } : { path })}`,
   previewUrl: (id: string, path: string, token?: string) => `${base(id)}/download?${qs(token ? { path, token, inline: '1' } : { path, inline: '1' })}`,
+  tracks: (id: string, path: string, token?: string) => request<Tracks>('GET', `${base(id)}/tracks?${qs(token ? { path, token } : { path })}`),
+  subtitleUrl: (id: string, path: string, track: number, token?: string) =>
+    `${base(id)}/subtitle?${qs(token ? { path, token, track: String(track) } : { path, track: String(track) })}`,
   previewToken: (id: string, path: string) => request<{ url: string; expiresIn: number }>('POST', `${base(id)}/token`, { path }),
   thumbUrl: (id: string, path: string, size = 256) => `${base(id)}/thumb?${qs({ path, size: String(size) })}`,
 }

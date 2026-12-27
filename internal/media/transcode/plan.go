@@ -3,6 +3,7 @@ package transcode
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,6 +17,7 @@ type Options struct {
 	VideoBitrate int64 `json:"videoBitrate,omitempty"` // bit/s
 	FPS          int   `json:"fps,omitempty"`          // 帧率上限
 	AudioBitrate int64 `json:"audioBitrate,omitempty"` // bit/s，每条音轨
+	AudioTracks  []int `json:"audioTracks,omitempty"`  // 要保留的音轨流序号；空表示全部
 }
 
 func (o Options) validate() error {
@@ -28,8 +30,46 @@ func (o Options) validate() error {
 		return errs.ErrInvalidInput.WithDetail("fps must be 10..120")
 	case o.AudioBitrate != 0 && (o.AudioBitrate < 32_000 || o.AudioBitrate > 640_000):
 		return errs.ErrInvalidInput.WithDetail("audioBitrate must be 32000..640000")
+	case len(o.AudioTracks) > 64:
+		return errs.ErrInvalidInput.WithDetail("too many audioTracks")
 	}
 	return nil
+}
+
+// selectAudio 只保留选中的音轨（按原片顺序）；序号必须是该文件的音轨。
+func (o Options) selectAudio(m Source) (Source, error) {
+	if len(o.AudioTracks) == 0 {
+		m.audio = m.preferredFirst(m.audio)
+		return m, nil
+	}
+	var kept []audioTrack
+	for _, a := range m.audio {
+		if slices.Contains(o.AudioTracks, a.index) {
+			kept = append(kept, a)
+		}
+	}
+	unique := slices.Compact(slices.Sorted(slices.Values(o.AudioTracks)))
+	if len(kept) != len(unique) {
+		return m, errs.ErrInvalidInput.WithDetail("audioTracks contains a stream that is not an audio track")
+	}
+	m.audio = m.preferredFirst(kept)
+	return m, nil
+}
+
+// preferredFirst 把默认音轨排到最前，浏览器直接播放 MP4 时听到的就是它。
+func (m Source) preferredFirst(audio []audioTrack) []audioTrack {
+	var infos []hls.Track
+	for _, a := range audio {
+		if i := slices.IndexFunc(m.AudioTracks, func(t hls.Track) bool { return t.Index == a.index }); i >= 0 {
+			infos = append(infos, m.AudioTracks[i])
+		}
+	}
+	if len(infos) != len(audio) || len(audio) == 0 {
+		return audio
+	}
+	i := hls.PreferredAudio(infos)
+	out := append([]audioTrack{audio[i]}, audio[:i]...)
+	return append(out, audio[i+1:]...)
 }
 
 // size 返回输出宽高；ok 为 false 表示不需要缩放。
@@ -107,8 +147,24 @@ func (o Options) args(m Source, t hls.Tools, out string, reencode bool) []string
 	for _, a := range m.audio {
 		args = append(args, "-map", "0:"+strconv.Itoa(a.index))
 	}
-	for _, i := range m.subtitles {
-		args = append(args, "-map", "0:"+strconv.Itoa(i))
+	for _, s := range m.subtitles {
+		args = append(args, "-map", "0:"+strconv.Itoa(s.Index))
+	}
+	// MP4 不保存 title 标签，写进 handler_name 才能区分同一语言的多条字幕。
+	for i, s := range m.subtitles {
+		if s.Title != "" {
+			args = append(args, "-metadata:s:s:"+strconv.Itoa(i), "handler_name="+s.Title)
+		}
+	}
+	// 原默认标记可能在别的音轨上，指定排在最前的那条。
+	if len(m.audio) > 1 {
+		for i := range m.audio {
+			d := "0"
+			if i == 0 {
+				d = "default"
+			}
+			args = append(args, "-disposition:a:"+strconv.Itoa(i), d)
+		}
 	}
 	if o.copyVideo(m) && !reencode {
 		args = append(args, "-c:v", "copy")

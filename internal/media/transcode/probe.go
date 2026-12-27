@@ -33,11 +33,14 @@ type Source struct {
 	AudioCodec string  `json:"audioCodec,omitempty"` // 第一条音轨
 	AudioRate  int64   `json:"audioBitrate,omitempty"`
 
+	// AudioTracks 供对话框勾选要保留的音轨。
+	AudioTracks []hls.Track `json:"audioTracks,omitempty"`
+
 	index      int // 视频流序号
 	interlaced bool
 	square     bool // 方形像素
 	audio      []audioTrack
-	subtitles  []int // 可转换为 MP4 文本字幕的流
+	subtitles  []hls.Track // 可转换为 MP4 文本字幕的流
 	size       int64
 }
 
@@ -46,9 +49,6 @@ type audioTrack struct {
 	codec, profile  string
 	rate            int64
 }
-
-// textSubs 是能放进 MP4 的文本字幕；图形字幕（PGS、VobSub）无法转换。
-var textSubs = map[string]bool{"subrip": true, "ass": true, "ssa": true, "webvtt": true, "mov_text": true, "text": true}
 
 // probe 通过 /dev/fd/3 分析已打开的文件，路径不会离开受限的目录句柄。
 func probe(ctx context.Context, bin string, f *os.File) (Source, error) {
@@ -83,10 +83,8 @@ func probe(ctx context.Context, bin string, f *os.File) (Source, error) {
 			BitRate       string            `json:"bit_rate"`
 			Channels      int               `json:"channels"`
 			Tags          map[string]string `json:"tags"`
-			Disposition   struct {
-				AttachedPic int `json:"attached_pic"`
-			} `json:"disposition"`
-			SideData []struct {
+			Disposition   hls.Disposition   `json:"disposition"`
+			SideData      []struct {
 				Rotation float64 `json:"rotation"`
 			} `json:"side_data_list"`
 		} `json:"streams"`
@@ -107,12 +105,17 @@ func probe(ctx context.Context, bin string, f *os.File) (Source, error) {
 		switch {
 		case st.Type == "audio" && st.Channels > 0:
 			m.audio = append(m.audio, audioTrack{index: st.Index, channels: st.Channels, codec: st.Codec, profile: st.Profile, rate: rate})
+			m.AudioTracks = append(m.AudioTracks, hls.NewTrack(st.Index, st.Codec, st.Channels, st.Tags, st.Disposition))
 			audioTotal += rate
 			if m.AudioCodec == "" {
 				m.AudioCodec, m.AudioRate = st.Codec, rate
 			}
-		case st.Type == "subtitle" && textSubs[st.Codec]:
-			m.subtitles = append(m.subtitles, st.Index)
+		// case st.Type == "subtitle" && textSubs[st.Codec]: m.subtitles = append(m.subtitles, st.Index)
+		case st.Type == "subtitle":
+			// 图形字幕（PGS、VobSub）放不进 MP4。
+			if t := hls.NewTrack(st.Index, st.Codec, 0, st.Tags, st.Disposition); t.Text {
+				m.subtitles = append(m.subtitles, t)
+			}
 		case st.Type == "video" && st.Disposition.AttachedPic == 0 && m.index < 0 && st.Width > 0 && st.Height > 0:
 			m.index, m.VideoCodec, m.PixFmt, m.VideoRate = st.Index, st.Codec, st.PixFmt, rate
 			if m.FPS = ratio(st.AvgFrameRate, "/"); m.FPS == 0 {

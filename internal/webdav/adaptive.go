@@ -221,6 +221,8 @@ func (a *adaptiveFS) serveMaster(w http.ResponseWriter, r *http.Request, svc *Se
 		return false
 	}
 	src := hls.Source{
+		Rich: true, // 外部播放器自己切换音轨和字幕
+		Name: n.real,
 		// 含客户端地址：两台设备看同一视频时各自转码，互不打断。含大小与修改时间：换片后重新分析。
 		Key: strings.Join([]string{c.ID, c.hash, httpx.ClientIP(r), n.real, fmt.Sprint(fi.Size(), fi.ModTime().UnixNano())}, "\x00"),
 		Open: func(ctx context.Context) (*os.File, error) {

@@ -15,7 +15,10 @@ const theme = useTheme()
 const accentLine = computed(() => (theme.dark.value ? tint(theme.state.accent, 0.3) : theme.state.accent))
 const info = ref<SystemInfo | null>(null)
 const range = ref('1h')
+// 分钟级范围使用 5 秒原始采样，和 1 小时一样随实时数据滚动。
+const LIVE_RANGES: Record<string, number> = { '1m': 60_000, '10m': 600_000, '1h': 3600_000 }
 const ranges = computed(() => [
+  { v: '1m', l: t('dashboard.minutes', { n: 1 }) }, { v: '10m', l: t('dashboard.minutes', { n: 10 }) },
   { v: '1h', l: t('dashboard.hours', { n: 1 }) }, { v: '6h', l: t('dashboard.hours', { n: 6 }) }, { v: '24h', l: t('dashboard.hours', { n: 24 }) },
   { v: '168h', l: t('dashboard.days', { n: 7 }) }, { v: '720h', l: t('dashboard.days', { n: 30 }) },
 ])
@@ -63,8 +66,9 @@ onMounted(() => {
   unsub = realtime.subscribe('metrics', (d) => {
     const m = d as Record<string, number>
     live.value = m
-    if (range.value !== '1h' || loadingHistory.value) return
-    const t = m.t * 1000, cut = t - 3600_000
+    const span = LIVE_RANGES[range.value]
+    if (!span || loadingHistory.value) return
+    const t = m.t * 1000, cut = t - span
     win.value = { from: cut, to: t }
     const s = { ...series.value }
     const bucket = t - (t % stepMs)
@@ -96,7 +100,8 @@ watch(historyVersion, () => { shownRange.value = range.value })
 const axisTime = computed(() => ({
   type: 'time', axisLine: { show: false }, splitLine: { show: false }, splitNumber: 4,
   min: win.value.from, max: win.value.to,
-  axisLabel: { hideOverlap: true, formatter: ['1h', '6h', '24h'].includes(shownRange.value) ? '{HH}:{mm}' : '{MM}-{dd}' },
+  axisLabel: { hideOverlap: true, // 1 分钟范围内时:分全都一样，需要显示到秒。
+    formatter: shownRange.value === '1m' ? '{HH}:{mm}:{ss}' : ['10m', '1h', '6h', '24h'].includes(shownRange.value) ? '{HH}:{mm}' : '{MM}-{dd}' },
 }))
 // Gap markers are null: show a dash instead of crashing the formatter.
 const fmt = (f: (v: number) => string) => (v: unknown) => (typeof v === 'number' ? f(v) : '—')

@@ -1,5 +1,5 @@
 import { shallowRef } from 'vue'
-import { filesApi, type FileEntry, type TranscodeInfo } from '@/api/files'
+import { filesApi, type FileEntry, type Tracks, type TranscodeInfo } from '@/api/files'
 
 /**
  * Where the app-wide players (GlobalAudio / GlobalVideo) read media from.
@@ -16,7 +16,9 @@ export interface MediaSource {
   playback?: (path: string) => Promise<{ fixed: boolean; reasons: string[] }>
   streamUrl?: (path: string) => string
   /** Live transcoding for videos the browser cannot decode; not offered on public shares (anonymous CPU load). */
-  live?: { info: (path: string) => Promise<TranscodeInfo>; url: (path: string) => string }
+  live?: { info: (path: string) => Promise<TranscodeInfo>; url: (path: string, audio?: number) => string }
+  /** 音轨与字幕轨列表，以及某条字幕的 WebVTT 地址。 */
+  tracks?: { list: (path: string) => Promise<Tracks>; subtitleUrl: (path: string, track: number) => string }
 }
 
 const tabId = Math.random().toString(36).slice(2)
@@ -26,7 +28,8 @@ export const appSource: MediaSource = {
   list: async (dir) => (await filesApi.list(dir)).entries,
   playback: (path) => filesApi.playback(path),
   streamUrl: (path) => filesApi.streamUrl(path),
-  live: { info: (path) => filesApi.transcodeInfo(path), url: (path) => filesApi.hlsUrl(path, tabId) },
+  live: { info: (path) => filesApi.transcodeInfo(path), url: (path, audio) => filesApi.hlsUrl(path, tabId, audio) },
+  tracks: { list: (path) => filesApi.tracks(path), subtitleUrl: (path, track) => filesApi.subtitleUrl(path, track) },
 }
 
 export const mediaSource = shallowRef<MediaSource>(appSource)

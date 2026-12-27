@@ -186,6 +186,7 @@ export default {
     "saved": "Saved"
   },
   "dashboard": {
+    "minutes": "{n} min",
     "cpu": "CPU ({n} cores)",
     "dataRoot": "Data root",
     "database": "Database",
@@ -470,6 +471,14 @@ export default {
     "willSelect": "Selected: "
   },
   "player": {
+    "audioFallback": "Could not transcode the English track",
+    "audioFallbackD": "Playing the first audio track instead",
+    "audioTrack": "Audio track",
+    "audioTrackHint": "The browser can only play the first track directly; others are transcoded live by the server",
+    "subtitles": "Subtitles",
+    "subtitlesOff": "Off",
+    "subtitlesFailed": "Could not load subtitles",
+    "subtitlesGraphic": "{n} image-based subtitle track(s) cannot be shown",
     "addToPlaylist": "Add to playlist",
     "addedN": "Added to playlist: {n}",
     "alreadyAdded": "Already in the playlist",
@@ -1011,6 +1020,7 @@ export default {
     "truncated": "Too many entries; showing the first 10,000"
   },
   "transcode": {
+    "audioTracks": "Audio tracks to keep",
     "menu": "Convert to MP4",
     "title": "Convert to MP4",
     "nVideos": "{n} videos selected, using the same settings",

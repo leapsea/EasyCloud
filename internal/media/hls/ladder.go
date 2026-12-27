@@ -106,19 +106,24 @@ func IsVideo(name string, size int64) bool {
 
 // MasterSize 是主列表的固定字节数：WebDAV 列目录时必须给出准确大小，
 // 而那时不可能逐个分析视频，所以内容统一用空行补齐到这个长度。
-const MasterSize = 2048
+const MasterSize = 8192 // 预留字幕轨列表的空间
+
+// const MasterSize = 2048 // 只有视频档位时的长度
 
 func masterPlaylist(base string, m source) []byte {
 	var b strings.Builder
 	b.WriteString("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-INDEPENDENT-SEGMENTS\n")
+	subs := subtitleMedia(&b, base, m)
+	// 分片里每多一条音轨就多一份音频码率。
+	extraAudio := max(0, len(m.tracks.Audio)-1) * audioRate
 	for _, v := range m.variants {
 		codecs := v.codecs
 		if !m.audio {
 			codecs, _, _ = strings.Cut(codecs, ",")
 		}
-		peak := (v.maxrate + audioRate) * 11 / 10 // 含 TS 封装开销
-		fmt.Fprintf(&b, "#EXT-X-STREAM-INF:BANDWIDTH=%d,RESOLUTION=%dx%d,FRAME-RATE=%.3f,CODECS=\"%s\"\n%s/%s/index.m3u8\n",
-			peak, v.Width, v.Height, m.rate.value(), codecs, base, v.id)
+		peak := (v.maxrate + audioRate + extraAudio) * 11 / 10 // 含 TS 封装开销
+		fmt.Fprintf(&b, "#EXT-X-STREAM-INF:BANDWIDTH=%d,RESOLUTION=%dx%d,FRAME-RATE=%.3f,CODECS=\"%s\"%s\n%s/%s/index.m3u8\n",
+			peak, v.Width, v.Height, m.rate.value(), codecs, subs, base, v.id)
 	}
 	if pad := MasterSize - b.Len(); pad > 0 {
 		b.WriteString(strings.Repeat("\n", pad))
@@ -148,4 +153,54 @@ func mediaPlaylist(m source) []byte {
 	}
 	b.WriteString("#EXT-X-ENDLIST\n")
 	return []byte(b.String())
+}
+
+const (
+	variantReserve = 1536 // 为各档位的行预留的字节数
+	maxTrackName   = 60
+)
+
+// subtitleMedia 写入字幕轨声明，返回每个档位行需要追加的属性。放不下固定长度的轨道被略去。
+func subtitleMedia(b *strings.Builder, base string, m source) string {
+	names := map[string]int{}
+	attr := ""
+	for n, t := range m.tracks.Subtitles {
+		name := t.Title
+		if name == "" {
+			name = t.Language
+		}
+		if name == "" {
+			name = fmt.Sprintf("Subtitle %d", n+1)
+		}
+		// 属性值里不允许引号和换行。
+		name = strings.Map(func(r rune) rune {
+			if r == '"' || r < ' ' {
+				return -1
+			}
+			return r
+		}, name)
+		if r := []rune(name); len(r) > maxTrackName {
+			name = string(r[:maxTrackName])
+		}
+		if names[name]++; names[name] > 1 { // 同组内名称必须唯一
+			name = fmt.Sprintf("%s (%d)", name, names[name])
+		}
+		line := fmt.Sprintf("#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"%s\",DEFAULT=NO,AUTOSELECT=NO", name)
+		if t.Language != "" && !strings.ContainsAny(t.Language, "\"\r\n") {
+			line += fmt.Sprintf(",LANGUAGE=\"%s\"", t.Language)
+		}
+		line += fmt.Sprintf(",URI=\"%s/sub%d/index.m3u8\"\n", base, t.Index)
+		if b.Len()+len(line) > MasterSize-variantReserve {
+			break
+		}
+		b.WriteString(line)
+		attr = ",SUBTITLES=\"subs\""
+	}
+	return attr
+}
+
+// subtitlePlaylist 把整片字幕作为唯一分片。
+func subtitlePlaylist(m source) []byte {
+	return []byte(fmt.Sprintf("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:%.6f,\ns.vtt\n#EXT-X-ENDLIST\n",
+		int(math.Ceil(m.duration)), m.duration))
 }

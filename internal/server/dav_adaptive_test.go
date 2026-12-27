@@ -70,7 +70,7 @@ func TestWebDAVAdaptive(t *testing.T) {
 
 	_, list := d.do("PROPFIND", "/films/", "", map[string]string{"Depth": "1"})
 	for _, want := range []string{url.PathEscape("电影 1.m3u8"), "/taken.m3u8<", "/taken.mp4.m3u8<", "/twin.mp4.m3u8<", "/twin.mov.m3u8<", "/notes.txt<", "/code.ts<",
-		"<D:getcontentlength>2048<", "application/vnd.apple.mpegurl"} {
+		"<D:getcontentlength>8192<", "application/vnd.apple.mpegurl"} {
 		if !strings.Contains(list, want) {
 			t.Errorf("listing lacks %q", want)
 		}
@@ -116,7 +116,7 @@ func TestWebDAVAdaptive(t *testing.T) {
 
 	c, master := d.do("GET", "/films/"+url.PathEscape("电影 1.m3u8"), "", nil)
 	uris := uriRe.FindAllString(master, -1)
-	if c != 200 || len(master) != 2048 || len(uris) != 2 || !strings.Contains(master, "RESOLUTION=1920x1080") {
+	if c != 200 || len(master) != 8192 || len(uris) != 2 || !strings.Contains(master, "RESOLUTION=1920x1080") {
 		t.Fatalf("master: %d %d bytes %s", c, len(master), master)
 	}
 	if c, part := d.do("GET", "/films/"+url.PathEscape("电影 1.m3u8"), "", map[string]string{"Range": "bytes=0-6"}); c != 206 || part != "#EXTM3U" {

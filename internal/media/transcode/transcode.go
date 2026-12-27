@@ -81,6 +81,9 @@ func (s *Service) Validate(ctx context.Context, sub pathguard.Subject, raw strin
 		return err
 	}
 	f.Close()
+	if m, err = o.selectAudio(m); err != nil {
+		return err
+	}
 	if err := s.files.ProbeUploadDir(ctx, sub, p.Parent().Display()); err != nil {
 		return err
 	}
@@ -98,6 +101,9 @@ func (s *Service) Transcode(ctx context.Context, sub pathguard.Subject, raw stri
 		return "", err
 	}
 	defer f.Close()
+	if m, err = o.selectAudio(m); err != nil {
+		return "", err
+	}
 	name := strings.TrimSuffix(src.Name(), path.Ext(src.Name())) + ".mp4"
 	dst, err := src.Parent().Join(name)
 	if err != nil {
@@ -202,10 +208,14 @@ func (p *progress) at(seconds float64) {
 // Mount 注册接口（调用方负责登录校验）。
 //
 //	GET /files/transcode?path= -> 原片参数，以及默认选项下能否直接换封装
-//	GET /files/hls?path=&client= -> 供网页播放器使用的实时转码主列表
+//	GET /files/tracks?path= -> 音轨与字幕轨
+//	GET /files/subtitle?path=&track= -> 某条文本字幕的 WebVTT
+//	GET /files/hls?path=&client=&audio= -> 供网页播放器使用的实时转码主列表
 //	GET /files/hls/<会话>/<档位>/... -> 分片
 func Mount(r chi.Router, s *Service, log *slog.Logger) {
 	r.Get("/files/transcode", httpx.Handler(s.info).With(log))
+	r.Get("/files/tracks", httpx.Handler(s.tracks).With(log))
+	r.Get("/files/subtitle", httpx.Handler(s.subtitle).With(log))
 	r.Get("/files/hls", httpx.Handler(s.live).With(log))
 	r.Handle(livePrefix+"/*", http.StripPrefix("/api"+livePrefix, s.engine))
 }
@@ -227,6 +237,24 @@ func (s *Service) info(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func (s *Service) tracks(w http.ResponseWriter, r *http.Request) error {
+	f, _, err := s.files.Open(r.Context(), httpx.Subject(r), r.URL.Query().Get("path"))
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return s.engine.WriteTracks(w, r, f)
+}
+
+func (s *Service) subtitle(w http.ResponseWriter, r *http.Request) error {
+	f, e, err := s.files.Open(r.Context(), httpx.Subject(r), r.URL.Query().Get("path"))
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return s.engine.WriteSubtitle(w, r, e.Path, f)
+}
+
 // live 返回多码率主列表；分片在播放到时才转码，不生成文件。
 func (s *Service) live(w http.ResponseWriter, r *http.Request) error {
 	sub, q := httpx.Subject(r), r.URL.Query()
@@ -241,8 +269,18 @@ func (s *Service) live(w http.ResponseWriter, r *http.Request) error {
 	if len(client) > 40 {
 		return errs.ErrInvalidInput.WithDetail("client is too long")
 	}
+	var audio *int // 不带时用第一条音轨
+	if v := q.Get("audio"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return errs.ErrInvalidInput.WithDetail("audio must be a stream index")
+		}
+		audio = &n
+	}
 	body, err := s.engine.Master(r.Context(), "/api"+livePrefix, hls.Source{
-		Key:   strings.Join([]string{"web", sub.UserID, client, e.Path, fmt.Sprint(e.Size, e.ModTime.UnixNano())}, "\x00"),
+		Audio: audio,
+		Name:  e.Path,
+		Key:   strings.Join([]string{"web", sub.UserID, client, e.Path, fmt.Sprint(e.Size, e.ModTime.UnixNano()), q.Get("audio")}, "\x00"),
 		Owner: strings.Join([]string{"web", sub.UserID, client}, "\x00"),
 		Open: func(ctx context.Context) (*os.File, error) {
 			f, _, err := s.files.Open(ctx, sub, e.Path)

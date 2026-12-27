@@ -43,3 +43,29 @@ func TestMasterSizeIsFixed(t *testing.T) {
 		t.Fatalf("master is %d bytes, want %d", n, MasterSize)
 	}
 }
+
+// 字幕轨再多，主列表也保持固定长度，且每个档位都在。
+func TestMasterWithManySubtitles(t *testing.T) {
+	m := source{duration: 10, rate: frameRate{24000, 1001}, audio: true, variants: variantsFor(3840, 2160)}
+	for i := range 100 {
+		m.tracks.Subtitles = append(m.tracks.Subtitles, Track{Index: i + 1, Language: "ru", Title: "Russian \"Forced\"\n" + strings.Repeat("字", 100), Text: true})
+	}
+	body := string(masterPlaylist("/dav/"+strings.Repeat("a", 32)+"/.easycloud-hls/"+strings.Repeat("f", 32), m))
+	if len(body) != MasterSize || strings.Count(body, "#EXT-X-STREAM-INF") != 3 || !strings.Contains(body, `SUBTITLES="subs"`) {
+		t.Fatalf("bad master (%d bytes):\n%s", len(body), body)
+	}
+	if strings.Contains(body, `Russian "`) {
+		t.Fatal("quotes must be stripped from names")
+	}
+}
+
+func TestPreferredAudio(t *testing.T) {
+	tracks := []Track{{Index: 1, Language: "ru"}, {Index: 2, Language: "en", Title: "Director's Commentary"}, {Index: 3, Language: "en"}}
+	got := PreferredFirst(tracks)
+	if got[0].Index != 3 || got[1].Index != 1 || got[2].Index != 2 || tracks[0].Index != 1 {
+		t.Fatalf("order: %v (input %v)", got, tracks)
+	}
+	if i := PreferredAudio([]Track{{Language: "ru"}, {Language: "ja"}}); i != 0 {
+		t.Fatalf("without English: %d", i)
+	}
+}

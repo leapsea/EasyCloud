@@ -21,6 +21,7 @@ type source struct {
 	hdr        bool
 	interlaced bool
 	variants   []Variant
+	tracks     Tracks // 仅 Source.Rich 时填充
 }
 
 // formats 限定 ffmpeg 能打开的容器。播放列表类格式（hls、concat 等）会引用其他文件，
