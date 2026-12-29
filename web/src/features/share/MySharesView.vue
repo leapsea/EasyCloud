@@ -8,7 +8,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { shareApi, type Share } from '@/api/share'
 import { useToast } from '@/stores/toast'
-import { formatTime } from '@/components/format'
+import { formatTime, parentPath } from '@/components/format'
 import DataTable from '@/components/table/DataTable.vue'
 import { timeValue, useTable } from '@/components/table/useTable'
 const { t } = useI18n()
@@ -35,6 +35,8 @@ const table = useTable<Share>('shares', [
   { key: 'actions', width: 208, fixed: true },
 ])
 const rows = computed(() => table.sorted(items.value))
+// 文件夹直接打开，文件打开其所在目录。
+const folderOf = (s: Share) => ({ path: '/files', query: { path: s.isDir ? s.path : parentPath(s.path) } })
 async function copy(s: Share) {
   try { await clipCopy(`${location.origin}/s/${s.id}`); toast.success(t('toast.shareLinkCopied'), t('toast.shareLinkCopiedD')) } catch { toast.warn(t('toast.copyFailed'), t('toast.copyFailedD')) }
 }
@@ -53,7 +55,7 @@ async function revoke(s: Share) {
           <tr v-for="s in rows" :key="s.id" class="border-b border-[var(--border)] last:border-0">
             <td class="px-4 py-2.5">
               <p class="flex items-center gap-2"><FileIcon :entry="{ isDir: s.isDir, name: s.path }" /><span class="truncate" :title="s.path">{{ s.path.split('/').pop() }}</span><Lock v-if="s.hasPassword" class="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" :aria-label="$t('shares.hasCode')" /></p>
-              <p class="muted truncate font-mono text-xs">{{ s.path }}</p>
+              <RouterLink class="muted block w-fit max-w-full truncate font-mono text-xs hover:text-[var(--text)] hover:underline" :to="folderOf(s)" :title="$t(s.isDir ? 'shares.openFolder' : 'details.openLocation')">{{ s.path }}</RouterLink>
             </td>
             <td class="px-2 text-center"><span class="badge" :class="state(s) === 'active' && 'badge-success'">{{ $t(`shares.state.${state(s)}`) }}</span></td>
             <td class="truncate px-2 text-center tabular-nums">{{ s.downloads }}{{ s.maxDownloads ? ` / ${s.maxDownloads}` : '' }}</td>

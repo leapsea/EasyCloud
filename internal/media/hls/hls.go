@@ -543,7 +543,10 @@ func (s *Service) serveSubtitle(w http.ResponseWriter, r *http.Request, ss *sess
 	}
 }
 
-// withTimestampMap 让字幕时间与分片对齐：分片时间戳整体后移了 tsOffset 秒（90kHz 时钟）。
+// muxDelay 是 ffmpeg 的 MPEG-TS 复用器在 output_ts_offset 之外自带的起始延迟（秒，默认 max_delay 的两倍）。
+const muxDelay = 1.4
+
+// withTimestampMap 让字幕时间与分片对齐：原片 0 秒在分片里的时间戳是 tsOffset+muxDelay 秒（90kHz 时钟）。
 func withTimestampMap(vtt []byte) []byte {
-	return bytes.Replace(vtt, []byte("WEBVTT"), []byte(fmt.Sprintf("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:%d,LOCAL:00:00:00.000", tsOffset*90000)), 1)
+	return bytes.Replace(vtt, []byte("WEBVTT"), []byte(fmt.Sprintf("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:%d,LOCAL:00:00:00.000", int((tsOffset+muxDelay)*90000))), 1)
 }

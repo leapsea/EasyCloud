@@ -692,6 +692,7 @@ export default {
     "copyLink": "复制链接",
     "hasCode": "有提取码",
     "never": "永久",
+    "openFolder": "打开文件夹",
     "none": "还没有分享。在文件列表中选中文件，点击「分享」即可创建链接。",
     "revoke": "取消分享",
     "revoked": "已取消分享",

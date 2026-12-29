@@ -692,6 +692,7 @@ export default {
     "copyLink": "Copy link",
     "hasCode": "Protected by a share code",
     "never": "Never",
+    "openFolder": "Open folder",
     "none": "No shares yet. Select a file in the file list and click \"Share\" to create a link.",
     "revoke": "Revoke",
     "revoked": "Share revoked",

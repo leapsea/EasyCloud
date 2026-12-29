@@ -3,10 +3,12 @@ package server_test
 import (
 	"encoding/json"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -175,7 +177,7 @@ func TestWebDAVAdaptiveTracks(t *testing.T) {
 	if c, b := get(sub[1]); c != 200 || !strings.Contains(string(b), "s.vtt") {
 		t.Fatalf("subtitle playlist: %d %s", c, b)
 	}
-	if c, b := get(strings.Replace(sub[1], "index.m3u8", "s.vtt", 1)); c != 200 || !strings.Contains(string(b), "X-TIMESTAMP-MAP=MPEGTS:180000") || !strings.Contains(string(b), "privet") {
+	if c, b := get(strings.Replace(sub[1], "index.m3u8", "s.vtt", 1)); c != 200 || !strings.Contains(string(b), "X-TIMESTAMP-MAP=MPEGTS:306000") || !strings.Contains(string(b), "privet") {
 		t.Fatalf("vtt: %d %s", c, b)
 	}
 	c, ts := get(strings.Replace(uriRe.FindString(master), "index.m3u8", "0.ts", 1))
@@ -184,6 +186,17 @@ func TestWebDAVAdaptiveTracks(t *testing.T) {
 	}
 	f := filepath.Join(t.TempDir(), "0.ts")
 	_ = os.WriteFile(f, ts, 0o600)
+	// 字幕映射的起点必须与首个分片里第一帧画面的时间戳一致，否则字幕整体偏移。
+	pts, _ := exec.Command("ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "packet=pts_time", "-of", "csv=p=0", f).Output()
+	first := math.Inf(1)
+	for _, line := range strings.Fields(string(pts)) {
+		if v, err := strconv.ParseFloat(strings.Trim(line, ","), 64); err == nil {
+			first = min(first, v)
+		}
+	}
+	if math.Abs(first-306000.0/90000) > 0.05 {
+		t.Errorf("first video frame at %.3fs, subtitles map to %.3fs", first, 306000.0/90000)
+	}
 	out, _ := exec.Command("ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream_tags=language", "-of", "csv=p=0", f).Output()
 	if s := string(out); !strings.Contains(s, "eng") || !strings.Contains(s, "rus") {
 		t.Errorf("segment audio languages: %q", s)
