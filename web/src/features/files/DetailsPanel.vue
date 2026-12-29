@@ -2,30 +2,36 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LoaderCircle, X } from 'lucide-vue-next'
-import { filesApi, type FileDetails } from '@/api/files'
+import { filesApi, type FileDetails, type FileEntry } from '@/api/files'
 import FileIcon from '@/components/FileIcon.vue'
+import SelectionDetails from './SelectionDetails.vue'
 import { formatSize, formatTime, parentPath } from '@/components/format'
 
 // Side panel with everything known about one file or folder: timestamps
 // (including creation time when the filesystem records it) and media
-// properties read from the container headers.
-const props = defineProps<{ path: string }>()
+// properties read from the container headers. With several `entries` it shows
+// their combined size instead of the details of `path`.
+const props = defineProps<{ path: string; entries?: FileEntry[] }>()
 const emit = defineEmits<{ close: []; navigate: [dir: string] }>()
 const { t, locale } = useI18n()
 
+const multi = computed(() => (props.entries?.length ?? 0) > 1)
 const d = ref<FileDetails | null>(null)
 const usage = ref<{ bytes: number; files: number } | null>(null)
 const loading = ref(false)
 const failed = ref(false)
 let seq = 0
-watch(() => props.path, async (p) => {
+watch(() => (multi.value ? null : props.path), async (p) => {
   const my = ++seq
+  if (p === null) return
   loading.value = true; failed.value = false; usage.value = null
   try {
     const r = await filesApi.details(p)
     if (my !== seq) return
     d.value = r
-    if (r.isDir) usage.value = await filesApi.usage(p).catch(() => null)
+    if (!r.isDir) return
+    const u = await filesApi.usage(p).catch(() => null)
+    if (my === seq) usage.value = u // a slower earlier folder must not overwrite the current one
   } catch {
     if (my === seq) { failed.value = true; d.value = null }
   } finally {
@@ -66,7 +72,7 @@ const sections = computed(() => {
   const out: { title: string; rows: Row[] }[] = []
   const basic: Row[] = [
     [t('details.type'), x.isDir ? t('details.folder') : x.mime || t('details.unknownType')],
-    [t('details.size'), x.isDir ? (usage.value ? formatSize(usage.value.bytes) : '…') : t('details.withNote', { main: formatSize(x.size), note: t('details.bytes', { n: num(x.size) }) })],
+    [t('details.size'), x.isDir ? (usage.value ? formatSize(usage.value.bytes) : '…') : formatSize(x.size)],
   ]
   if (x.isDir && usage.value) basic.push([t('details.contains'), t('details.files', { n: num(usage.value.files) })])
   basic.push(
@@ -125,7 +131,8 @@ const thumb = computed(() => (d.value?.thumb ? `/api/files/thumb?size=512&path=$
       </button>
     </header>
     <div class="min-h-0 flex-1 overflow-y-auto">
-      <div v-if="loading && !d" class="flex justify-center p-10"><LoaderCircle class="h-6 w-6 animate-spin text-[var(--text-muted)]" /></div>
+      <SelectionDetails v-if="multi" :entries="entries!" />
+      <div v-else-if="loading && !d" class="flex justify-center p-10"><LoaderCircle class="h-6 w-6 animate-spin text-[var(--text-muted)]" /></div>
       <p v-else-if="failed" class="muted p-6 text-center text-sm">{{ $t('details.failed') }}</p>
       <template v-else-if="d">
         <div class="flex flex-col items-center gap-3 border-b border-[var(--border)] px-4 pb-4 pt-5">

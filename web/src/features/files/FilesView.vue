@@ -252,10 +252,13 @@ function addToPlaylist() {
 const menuItem = 'flex cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-[var(--surface-muted)]'
 
 // Details panel: docked beside the list on wide screens, a drawer otherwise.
-// While open it follows a single selection, and the current folder on navigation.
+// While open it follows the selection (several items: their combined size), and
+// the current folder on navigation.
 const detailsPath = ref<string | null>(null)
 const dockDetails = useMediaQuery('(min-width: 1024px)')
-watch(selectedEntries, (s) => { if (detailsPath.value && s.length === 1) detailsPath.value = s[0].path })
+watch(selectedEntries, (s) => { if (detailsPath.value && s.length) detailsPath.value = s[0].path })
+// 右键空白处查看当前文件夹时 detailsPath 就是 dir，此时不显示选中项的汇总。
+const detailsEntries = computed(() => (detailsPath.value === dir.value ? [] : selectedEntries.value))
 watch(dir, (d) => { if (detailsPath.value && detailsPath.value !== d && parentPath(detailsPath.value) !== d) detailsPath.value = d })
 
 function toggle(e: FileEntry) {
@@ -568,7 +571,7 @@ const rows = computed(() => virtualizer.value.getVirtualItems())
               <ContextMenuItem v-if="access !== 'nav'" :class="menuItem" @select="extractTo(ctxEntry)"><FolderInput class="h-3.5 w-3.5" />{{ $t('files.extractTo') }}</ContextMenuItem>
             </template>
             <ContextMenuSeparator class="my-1 h-px bg-[var(--border)]" />
-            <ContextMenuItem :class="menuItem" :disabled="ctxMulti" @select="detailsPath = ctxEntry.path"><Info class="h-3.5 w-3.5" />{{ $t('files.ctx.details') }}</ContextMenuItem>
+            <ContextMenuItem :class="menuItem" @select="detailsPath = ctxEntry.path"><Info class="h-3.5 w-3.5" />{{ $t('files.ctx.details') }}</ContextMenuItem>
             <template v-if="canWrite">
               <ContextMenuSeparator class="my-1 h-px bg-[var(--border)]" />
               <ContextMenuItem :class="[menuItem, 'text-red-600 data-[highlighted]:bg-red-50 dark:text-red-400 dark:data-[highlighted]:bg-red-500/10']" :disabled="hasProtected" @select="deleteOpen = true">
@@ -596,7 +599,7 @@ const rows = computed(() => virtualizer.value.getVirtualItems())
       </Transition>
     </div>
     <div v-if="detailsPath && dockDetails" class="card w-80 shrink-0 overflow-hidden">
-      <DetailsPanel :path="detailsPath" @close="detailsPath = null" @navigate="navigate" />
+      <DetailsPanel :path="detailsPath" :entries="detailsEntries" @close="detailsPath = null" @navigate="navigate" />
     </div>
     </div>
     <!-- Narrow screens: the same panel as a drawer from the right. -->
@@ -608,7 +611,7 @@ const rows = computed(() => virtualizer.value.getVirtualItems())
         v-if="detailsPath && !dockDetails"
         class="fixed inset-y-0 right-0 z-40 w-[min(22rem,100vw)] border-l border-[var(--border)] shadow-[var(--shadow-pop)]"
       >
-        <DetailsPanel :path="detailsPath" @close="detailsPath = null" @navigate="(d) => { navigate(d); detailsPath = null }" />
+        <DetailsPanel :path="detailsPath" :entries="detailsEntries" @close="detailsPath = null" @navigate="(d) => { navigate(d); detailsPath = null }" />
       </div>
     </Teleport>
 
